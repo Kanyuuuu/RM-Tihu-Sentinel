@@ -58,6 +58,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 
     User/Device/DR16.cpp
     User/Device/Vofa.cpp
+    User/Device/GM6020.cpp
 )
 
 # Add include paths

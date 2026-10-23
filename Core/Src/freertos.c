@@ -25,7 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "App.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -131,11 +131,16 @@ void MX_FREERTOS_Init(void) {
 void StartDefaultTask(void *argument)
 {
   /* USER CODE BEGIN StartDefaultTask */
+    uint32_t previousWakeTime = osKernelGetTickCount(); 
+
   /* Infinite loop */
   for(;;)
   {
     HAL_GPIO_TogglePin(LED_G_GPIO_Port, LED_G_Pin);
-    osDelay(50);
+    loop();
+
+    previousWakeTime += pdMS_TO_TICKS(50);
+    osDelayUntil(previousWakeTime);
   }
   /* USER CODE END StartDefaultTask */
 }

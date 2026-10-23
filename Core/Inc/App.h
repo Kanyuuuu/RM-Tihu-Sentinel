@@ -6,7 +6,7 @@ extern "C" {
 #endif
 
 void setup();
-// void loop();
+void loop();
 
 #ifdef __cplusplus
 }
