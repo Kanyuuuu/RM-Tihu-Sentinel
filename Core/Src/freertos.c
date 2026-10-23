@@ -29,6 +29,7 @@
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
+typedef StaticTask_t osStaticThreadDef_t;
 /* USER CODE BEGIN PTD */
 
 /* USER CODE END PTD */
@@ -54,6 +55,18 @@ const osThreadAttr_t defaultTask_attributes = {
   .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
+/* Definitions for pidTask */
+osThreadId_t pidTaskHandle;
+uint32_t pidTaskBuffer[ 256 ];
+osStaticThreadDef_t pidTaskControlBlock;
+const osThreadAttr_t pidTask_attributes = {
+  .name = "pidTask",
+  .cb_mem = &pidTaskControlBlock,
+  .cb_size = sizeof(pidTaskControlBlock),
+  .stack_mem = &pidTaskBuffer[0],
+  .stack_size = sizeof(pidTaskBuffer),
+  .priority = (osPriority_t) osPriorityNormal,
+};
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -61,7 +74,9 @@ const osThreadAttr_t defaultTask_attributes = {
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
+void StartPidTask(void *argument);
 
+extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
 /* Hook prototypes */
@@ -111,6 +126,9 @@ void MX_FREERTOS_Init(void) {
   /* creation of defaultTask */
   defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
+  /* creation of pidTask */
+  pidTaskHandle = osThreadNew(StartPidTask, NULL, &pidTask_attributes);
+
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
@@ -130,6 +148,8 @@ void MX_FREERTOS_Init(void) {
 /* USER CODE END Header_StartDefaultTask */
 void StartDefaultTask(void *argument)
 {
+  /* init code for USB_DEVICE */
+  MX_USB_DEVICE_Init();
   /* USER CODE BEGIN StartDefaultTask */
     uint32_t previousWakeTime = osKernelGetTickCount(); 
 
@@ -139,10 +159,28 @@ void StartDefaultTask(void *argument)
     HAL_GPIO_TogglePin(LED_G_GPIO_Port, LED_G_Pin);
     loop();
 
-    previousWakeTime += pdMS_TO_TICKS(50);
+    previousWakeTime += pdMS_TO_TICKS(1);
     osDelayUntil(previousWakeTime);
   }
   /* USER CODE END StartDefaultTask */
+}
+
+/* USER CODE BEGIN Header_StartPidTask */
+/**
+* @brief Function implementing the pidTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartPidTask */
+__weak void StartPidTask(void *argument)
+{
+  /* USER CODE BEGIN StartPidTask */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END StartPidTask */
 }
 
 /* Private application code --------------------------------------------------*/
