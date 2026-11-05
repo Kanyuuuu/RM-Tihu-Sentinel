@@ -1,0 +1,13 @@
+{
+  "gains_and_limit": [
+    13.018657684326172,
+    83.31940460205078,
+    0.0,
+    0.0
+  ],
+  "command_raw": 0,
+  "rotor_rpm": 0,
+  "core_state": "State.RUNNING",
+  "samples": 8000,
+  "elf_sha256": "26a3c092ecde6642285ae8bcd1528401d9ee02cfd8f436164e12bf54e68ae080"
+}

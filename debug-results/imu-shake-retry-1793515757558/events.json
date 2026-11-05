@@ -1,0 +1,30 @@
+[
+  {
+    "event": "baseline",
+    "monotonic": 14053.2504208,
+    "wall": 1793515759.527746,
+    "tick_ms": 173127,
+    "bias_rad_s": [
+      -0.0007046680548228323,
+      0.0036575566045939922,
+      0.0007392890984192491
+    ]
+  },
+  {
+    "event": "await_shake",
+    "monotonic": 14083.2765686,
+    "wall": 1793515789.5538938
+  },
+  {
+    "event": "post_shake",
+    "monotonic": 14132.173269,
+    "wall": 1793515838.450595
+  },
+  {
+    "event": "complete",
+    "monotonic": 14162.1959451,
+    "wall": 1793515868.4732704,
+    "reset_seen": false,
+    "swd_connected": true
+  }
+]

@@ -1,0 +1,35 @@
+[
+  {
+    "event": "reset",
+    "monotonic": 13732.7756381,
+    "wall": 1793515439.0529642
+  },
+  {
+    "event": "calibrating",
+    "monotonic": 13732.8897521,
+    "wall": 1793515439.1670778
+  },
+  {
+    "event": "baseline",
+    "monotonic": 13796.8053873,
+    "wall": 1793515503.082713,
+    "temperature_c": 39.75,
+    "bias_rad_s": [
+      -0.0006210454157553613,
+      0.0036788620054721832,
+      0.0007312996895052493
+    ]
+  },
+  {
+    "event": "await_shake",
+    "monotonic": 13826.8153503,
+    "wall": 1793515533.0926762,
+    "temperature_c": 39.875
+  },
+  {
+    "event": "error",
+    "monotonic": 13880.1230131,
+    "wall": 1793515586.4003394,
+    "message": "TransferError('STLink error (22): DP error')"
+  }
+]

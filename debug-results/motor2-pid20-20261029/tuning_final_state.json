@@ -1,0 +1,10 @@
+{
+  "gains_and_limit": [
+    250.0,
+    1600.0,
+    0.0,
+    0.0
+  ],
+  "rotor_rpm": -30,
+  "target_current_raw": 0
+}

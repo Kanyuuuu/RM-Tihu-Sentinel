@@ -50,15 +50,26 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     Core/Src/App.cpp
 
-    User/BSP/motor_can.cpp
     User/BSP/bsp_can.cpp
     User/BSP/bsp_uart.cpp
     User/BSP/bsp_spi.cpp
     User/BSP/bsp_i2c.cpp
+    User/BSP/bsp_imu_heater.cpp
 
     User/Device/DR16.cpp
-    User/Device/Vofa.cpp
     User/Device/GM6020.cpp
+    User/Device/M3508.cpp
+    User/Device/bmi088.cpp
+
+    User/Algorithm/mahony.cpp
+
+    User/Module/Vofa.cpp
+    User/Module/IMU.cpp
+
+    # User/RTOS/chassis_control_task.cpp
+    User/RTOS/gimbal_control_task.cpp
+    User/RTOS/shooter_control_task.cpp
+    User/RTOS/imu_task.cpp
 )
 
 # Add include paths

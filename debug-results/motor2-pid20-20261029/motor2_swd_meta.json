@@ -1,0 +1,21 @@
+{
+  "samples": 3998,
+  "perf_start": 1747.1135337,
+  "initial_state": "State.RUNNING",
+  "final_state": "State.RUNNING",
+  "initial_gains": [
+    75.0,
+    1600.0,
+    0.0,
+    3000.0
+  ],
+  "final_gains": [
+    75.0,
+    1600.0,
+    0.0,
+    3000.0
+  ],
+  "motor_id": 2,
+  "elf_sha256": "979e78c30ce836d6ad95474e443e705e0b8e87bc53bf6ec6656001671b3bc265",
+  "method": "connect_mode attach. No halt, resume, reset, flash, RAM parameter write, or serial write."
+}

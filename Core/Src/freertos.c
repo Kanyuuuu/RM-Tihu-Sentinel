@@ -26,6 +26,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "App.h"
+#include "tim.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -55,16 +56,76 @@ const osThreadAttr_t defaultTask_attributes = {
   .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
-/* Definitions for pidTask */
-osThreadId_t pidTaskHandle;
-uint32_t pidTaskBuffer[ 256 ];
-osStaticThreadDef_t pidTaskControlBlock;
-const osThreadAttr_t pidTask_attributes = {
-  .name = "pidTask",
-  .cb_mem = &pidTaskControlBlock,
-  .cb_size = sizeof(pidTaskControlBlock),
-  .stack_mem = &pidTaskBuffer[0],
-  .stack_size = sizeof(pidTaskBuffer),
+/* Definitions for canTask */
+osThreadId_t canTaskHandle;
+uint32_t canTaskBuffer[ 128 ];
+osStaticThreadDef_t canTaskControlBlock;
+const osThreadAttr_t canTask_attributes = {
+  .name = "canTask",
+  .cb_mem = &canTaskControlBlock,
+  .cb_size = sizeof(canTaskControlBlock),
+  .stack_mem = &canTaskBuffer[0],
+  .stack_size = sizeof(canTaskBuffer),
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
+/* Definitions for vofaTask */
+osThreadId_t vofaTaskHandle;
+uint32_t vofaTaskBuffer[ 256 ];
+osStaticThreadDef_t vofaTaskControlBlock;
+const osThreadAttr_t vofaTask_attributes = {
+  .name = "vofaTask",
+  .cb_mem = &vofaTaskControlBlock,
+  .cb_size = sizeof(vofaTaskControlBlock),
+  .stack_mem = &vofaTaskBuffer[0],
+  .stack_size = sizeof(vofaTaskBuffer),
+  .priority = (osPriority_t) osPriorityLow,
+};
+/* Definitions for Chassis_Control */
+osThreadId_t Chassis_ControlHandle;
+uint32_t Chassis_ControlBuffer[ 256 ];
+osStaticThreadDef_t Chassis_ControlControlBlock;
+const osThreadAttr_t Chassis_Control_attributes = {
+  .name = "Chassis_Control",
+  .cb_mem = &Chassis_ControlControlBlock,
+  .cb_size = sizeof(Chassis_ControlControlBlock),
+  .stack_mem = &Chassis_ControlBuffer[0],
+  .stack_size = sizeof(Chassis_ControlBuffer),
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for Safety_Monitor */
+osThreadId_t Safety_MonitorHandle;
+uint32_t Safety_MonitorBuffer[ 256 ];
+osStaticThreadDef_t Safety_MonitorControlBlock;
+const osThreadAttr_t Safety_Monitor_attributes = {
+  .name = "Safety_Monitor",
+  .cb_mem = &Safety_MonitorControlBlock,
+  .cb_size = sizeof(Safety_MonitorControlBlock),
+  .stack_mem = &Safety_MonitorBuffer[0],
+  .stack_size = sizeof(Safety_MonitorBuffer),
+  .priority = (osPriority_t) osPriorityAboveNormal7,
+};
+/* Definitions for Comm_Service */
+osThreadId_t Comm_ServiceHandle;
+uint32_t Comm_ServiceBuffer[ 256 ];
+osStaticThreadDef_t Comm_ServiceControlBlock;
+const osThreadAttr_t Comm_Service_attributes = {
+  .name = "Comm_Service",
+  .cb_mem = &Comm_ServiceControlBlock,
+  .cb_size = sizeof(Comm_ServiceControlBlock),
+  .stack_mem = &Comm_ServiceBuffer[0],
+  .stack_size = sizeof(Comm_ServiceBuffer),
+  .priority = (osPriority_t) osPriorityNormal6,
+};
+/* Definitions for IMU */
+osThreadId_t IMUHandle;
+uint32_t IMUBuffer[ 256 ];
+osStaticThreadDef_t IMUControlBlock;
+const osThreadAttr_t IMU_attributes = {
+  .name = "IMU",
+  .cb_mem = &IMUControlBlock,
+  .cb_size = sizeof(IMUControlBlock),
+  .stack_mem = &IMUBuffer[0],
+  .stack_size = sizeof(IMUBuffer),
   .priority = (osPriority_t) osPriorityNormal,
 };
 
@@ -74,7 +135,12 @@ const osThreadAttr_t pidTask_attributes = {
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
-void StartPidTask(void *argument);
+void StartCanTask(void *argument);
+void StartVofaTask(void *argument);
+void Chassis_Control_Task(void *argument);
+void Safety_Monitor_Task(void *argument);
+void Comm_Service_Task(void *argument);
+void IMU_Task(void *argument);
 
 extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -87,12 +153,19 @@ unsigned long getRunTimeCounterValue(void);
 /* Functions needed when configGENERATE_RUN_TIME_STATS is on */
 __weak void configureTimerForRunTimeStats(void)
 {
+    /* 从 0 开始计数，并启动 TIM2；不使能定时器中断。 */
+    __HAL_TIM_SET_COUNTER(&htim2, 0);
 
+    if (HAL_TIM_Base_Start(&htim2) != HAL_OK)
+    {
+        Error_Handler();
+    }
 }
 
 __weak unsigned long getRunTimeCounterValue(void)
 {
-return 0;
+    /* FreeRTOS 在任务切换等场景读取这个值。 */
+    return (unsigned long)__HAL_TIM_GET_COUNTER(&htim2);
 }
 /* USER CODE END 1 */
 
@@ -126,8 +199,23 @@ void MX_FREERTOS_Init(void) {
   /* creation of defaultTask */
   defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
-  /* creation of pidTask */
-  pidTaskHandle = osThreadNew(StartPidTask, NULL, &pidTask_attributes);
+  /* creation of canTask */
+  canTaskHandle = osThreadNew(StartCanTask, NULL, &canTask_attributes);
+
+  /* creation of vofaTask */
+  vofaTaskHandle = osThreadNew(StartVofaTask, NULL, &vofaTask_attributes);
+
+  /* creation of Chassis_Control */
+  Chassis_ControlHandle = osThreadNew(Chassis_Control_Task, NULL, &Chassis_Control_attributes);
+
+  /* creation of Safety_Monitor */
+  Safety_MonitorHandle = osThreadNew(Safety_Monitor_Task, NULL, &Safety_Monitor_attributes);
+
+  /* creation of Comm_Service */
+  Comm_ServiceHandle = osThreadNew(Comm_Service_Task, NULL, &Comm_Service_attributes);
+
+  /* creation of IMU */
+  IMUHandle = osThreadNew(IMU_Task, NULL, &IMU_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -151,36 +239,126 @@ void StartDefaultTask(void *argument)
   /* init code for USB_DEVICE */
   MX_USB_DEVICE_Init();
   /* USER CODE BEGIN StartDefaultTask */
-    uint32_t previousWakeTime = osKernelGetTickCount(); 
+  uint32_t previousWakeTime = osKernelGetTickCount(); 
 
   /* Infinite loop */
   for(;;)
   {
     HAL_GPIO_TogglePin(LED_G_GPIO_Port, LED_G_Pin);
-    loop();
+    // loop();
 
-    previousWakeTime += pdMS_TO_TICKS(1);
+    previousWakeTime += pdMS_TO_TICKS(500);
     osDelayUntil(previousWakeTime);
   }
   /* USER CODE END StartDefaultTask */
 }
 
-/* USER CODE BEGIN Header_StartPidTask */
+/* USER CODE BEGIN Header_StartCanTask */
 /**
-* @brief Function implementing the pidTask thread.
+* @brief Function implementing the canTask thread.
 * @param argument: Not used
 * @retval None
 */
-/* USER CODE END Header_StartPidTask */
-__weak void StartPidTask(void *argument)
+/* USER CODE END Header_StartCanTask */
+__weak void StartCanTask(void *argument)
 {
-  /* USER CODE BEGIN StartPidTask */
+  /* USER CODE BEGIN StartCanTask */
   /* Infinite loop */
   for(;;)
   {
     osDelay(1);
   }
-  /* USER CODE END StartPidTask */
+  /* USER CODE END StartCanTask */
+}
+
+/* USER CODE BEGIN Header_StartVofaTask */
+/**
+* @brief Function implementing the vofaTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartVofaTask */
+__weak void StartVofaTask(void *argument)
+{
+  /* USER CODE BEGIN StartVofaTask */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END StartVofaTask */
+}
+
+/* USER CODE BEGIN Header_Chassis_Control_Task */
+/**
+* @brief Function implementing the Chassis_Control thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Chassis_Control_Task */
+__weak void Chassis_Control_Task(void *argument)
+{
+  /* USER CODE BEGIN Chassis_Control_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END Chassis_Control_Task */
+}
+
+/* USER CODE BEGIN Header_Safety_Monitor_Task */
+/**
+* @brief Function implementing the Safety_Monitor thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Safety_Monitor_Task */
+__weak void Safety_Monitor_Task(void *argument)
+{
+  /* USER CODE BEGIN Safety_Monitor_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END Safety_Monitor_Task */
+}
+
+/* USER CODE BEGIN Header_Comm_Service_Task */
+/**
+* @brief Function implementing the Comm_Service thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Comm_Service_Task */
+__weak void Comm_Service_Task(void *argument)
+{
+  /* USER CODE BEGIN Comm_Service_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END Comm_Service_Task */
+}
+
+/* USER CODE BEGIN Header_IMU_Task */
+/**
+* @brief Function implementing the IMU thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_IMU_Task */
+__weak void IMU_Task(void *argument)
+{
+  /* USER CODE BEGIN IMU_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END IMU_Task */
 }
 
 /* Private application code --------------------------------------------------*/

@@ -1,0 +1,8 @@
+{
+  "method": "8 harmonics of relative wheel phase; train 5-30 s, test 30-60 s; observational evidence only",
+  "wheel_phase_zero": "arbitrary first sample, not absolute wheel alignment",
+  "current_raw_heldout_r2": 0.546496601926068,
+  "current_raw_predicted_peak_to_peak": 415.7080735678637,
+  "rpm_heldout_r2": 0.006851057175484954,
+  "rpm_predicted_peak_to_peak": 0.7102375315923055
+}

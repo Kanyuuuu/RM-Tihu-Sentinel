@@ -1,0 +1,13 @@
+{
+  "last_second_command_min": 0.0,
+  "last_second_command_max": 0.0,
+  "last_second_rpm_min": 0.0,
+  "last_second_rpm_max": 0.0,
+  "ram_pid": [
+    250,
+    1600,
+    0,
+    0
+  ],
+  "note": "RAM output_limit=0 for stopping; source limit remains 3000; target constant remains 20."
+}

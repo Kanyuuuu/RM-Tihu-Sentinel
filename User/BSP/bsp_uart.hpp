@@ -28,3 +28,4 @@ private:
 
 BspUart& uart1();
 BspUart& uart3();
+BspUart& uart6();

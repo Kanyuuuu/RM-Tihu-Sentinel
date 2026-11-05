@@ -1,0 +1,16 @@
+{
+  "port": "COM16",
+  "baud": 115200,
+  "channels": 6,
+  "bytes_per_frame": 28,
+  "perf_start": 1746.040587,
+  "start_shanghai": "2026-10-29T13:07:00.815786+08:00",
+  "duration_s": 45.0030627000001,
+  "valid_frames": 9000,
+  "observed_hz": 199.98638892636922,
+  "nominal_period_s": 0.005,
+  "skipped_bytes": 0,
+  "invalid_frames": 0,
+  "trailing_bytes": 1,
+  "method": "Serial receive only. DTR/RTS false. No SWD connection, target writes, or serial writes."
+}
