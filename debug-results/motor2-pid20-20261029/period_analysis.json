@@ -1,7 +1,0 @@
-{
-  "serial_base_frequency_hz": 0.4481,
-  "serial_base_period_s": 2.2316447221602322,
-  "swd_current_order_per_reducer_output_rev": 1.33425,
-  "reducer_output_turns_per_repeat": 0.7494847292486416,
-  "note": "Motor gearbox output axis, NOT final wheel axis. Only one target speed was tested; does not uniquely identify a faulty part."
-}

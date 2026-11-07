@@ -1,3 +1,28 @@
-build
+# --- 编译与调试产物 ---
+build/
+debug-results/
+Debug/
+Release/
+*.o
+*.d
+*.hex
+*.bin
+*.elf
+*.map
+
+# --- IDE 与编辑器缓存 ---
+.vscode/
+.idea/
+.settings/
+
+# --- STM32CubeMX 缓存文件 ---
+.mxproject
 mx.scratch
-!.settings
+
+# --- C/C++ 语言服务缓存 ---
+.clangd
+.cache/
+
+# --- 其他系统文件 ---
+.DS_Store
+Thumbs.db

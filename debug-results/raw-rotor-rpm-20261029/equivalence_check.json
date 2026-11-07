@@ -1,6 +1,0 @@
-{
-  "updates": 40000,
-  "max_command_difference_raw": 0.003570556640625,
-  "rms_command_difference_raw": 0.002242406716205629,
-  "note": "Float32 replay, same sampled feedback; validates unit/gain equivalence only."
-}
