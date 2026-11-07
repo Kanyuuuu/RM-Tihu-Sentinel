@@ -46,7 +46,7 @@
             "runToEntryPoint": "main",
             "showDevDebugOutput": "none",
             "liveWatch": {
-                "enabled": true,
+                "enabled": false,
                 "samplesPerSecond": 2
             }
         },
@@ -65,7 +65,7 @@
             "showDevDebugOutput": "none",
             "overrideGDBServerStartedRegex": "GDB server listening on port",
             "liveWatch": {
-                "enabled": true,
+                "enabled": false,
                 "samplesPerSecond": 2
             }
         }

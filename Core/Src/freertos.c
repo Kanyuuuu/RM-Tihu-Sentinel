@@ -245,7 +245,6 @@ void StartDefaultTask(void *argument)
   for(;;)
   {
     HAL_GPIO_TogglePin(LED_G_GPIO_Port, LED_G_Pin);
-    // loop();
 
     previousWakeTime += pdMS_TO_TICKS(500);
     osDelayUntil(previousWakeTime);

@@ -63,7 +63,9 @@ public:
     DR16Receiver();
 
     // 核心解析函数：传入底层收到的 18 字节数组
-    void parse(const uint8_t* pData);
+        // 成功：更新内部状态并返回 true。
+    // 失败：保留上一份有效状态，返回 false。
+    bool parse(const uint8_t* data, uint16_t length);
 
     // --- 数据获取接口 (Getters) ---
     const RC& getRC() const { return rc_data; }
@@ -75,6 +77,5 @@ public:
         return (key_data.v & key) != 0;
     }
 };
-
 
 extern DR16Receiver dr16;

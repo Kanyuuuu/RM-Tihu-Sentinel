@@ -62,13 +62,15 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/Device/bmi088.cpp
 
     User/Algorithm/mahony.cpp
+    User/Algorithm/swerve_kinematics.cpp
 
     User/Module/Vofa.cpp
     User/Module/IMU.cpp
 
-    # User/RTOS/chassis_control_task.cpp
+    User/RTOS/chassis_control_task.cpp
     User/RTOS/gimbal_control_task.cpp
     User/RTOS/shooter_control_task.cpp
+    User/RTOS/comm_service_task.cpp
     User/RTOS/imu_task.cpp
 )
 

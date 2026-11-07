@@ -86,3 +86,4 @@ private:
     bool temperature_valid_ = false;
 };
 
+BMI088& bmi088();

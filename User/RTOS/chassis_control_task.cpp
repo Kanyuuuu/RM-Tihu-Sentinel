@@ -1,25 +1,57 @@
 #include "chassis_control_task.hpp"
+#include "cmsis_os.h"
+
+#include "User/RTOS/comm_service_task.hpp"
+
+#include "User/Config/chassis_config.hpp"
+
+#include "tim.h"
+
+static constexpr bool STEERING_ON_CAN2 = false;
+
+static BspCan& steeringBus()
+{
+    return STEERING_ON_CAN2 ? can2() : can1();
+}
 
 void ChassisControl::updateFeedback()
 {
-    CanFrame frame;
+    const auto receive = [this](BspCan& bus,
+                                bool read_drive,
+                                bool read_steering) {
+        constexpr uint32_t MAX_FRAMES_PER_CYCLE = 32;
+        CanFrame frame;
 
-    while (can1().recvFrame(frame))
-    {
-        for (auto& module : modules)
+        for (uint32_t count = 0;
+             count < MAX_FRAMES_PER_CYCLE && bus.recvFrame(frame);
+             ++count)
         {
-            if (module.steering.onFrame(frame))
-            {
-                module.steering_received = true;
-                module.steering_last_rx = HAL_GetTick();
-            }
+            const uint32_t parsed_at_ms = HAL_GetTick();
 
-            if (module.drive.onFrame(frame))
+            for (auto& module : modules)
             {
-                module.drive_received = true;
-                module.drive_last_rx = HAL_GetTick();
+                if (read_steering && module.steering.onFrame(frame))
+                {
+                    module.steering_received = true;
+                    module.steering_last_rx = parsed_at_ms;
+                    break;
+                }
+
+                if (read_drive && module.drive.onFrame(frame))
+                {
+                    module.drive_received = true;
+                    module.drive_last_rx = parsed_at_ms;
+                    break;
+                }
             }
         }
+    };
+
+    receive(can1(), true, !STEERING_ON_CAN2);
+
+    if constexpr (STEERING_ON_CAN2)
+    {
+        receive(can2(), false, true);
     }
 }
 
@@ -60,8 +92,13 @@ void ChassisControl::stopMotors()
         module.drive.packCommand(drive_frame);
     }
 
-    can1().sendFrame(steering_frame);
+    steeringBus().sendFrame(steering_frame);
     can1().sendFrame(drive_frame);
+}
+
+void ChassisControl::setEnabled(bool enabled)
+{
+    enabled_ = enabled;
 }
 
 void ChassisControl::setTargetVelocity(ChassisVelocity velocity)
@@ -81,31 +118,142 @@ void ChassisControl::setTargetVelocity(ChassisVelocity velocity)
     7.can发送电流raw值给电调闭电流环
 */
 
+static constexpr uint32_t CHASSIS_PERIOD_MS = 2;
+static volatile float chassis_test_drive_rpm[4]{};
+static volatile float chassis_test_steering_rpm[4]{};
+static volatile ChassisVelocity chassis_test_velocity{
+    .vx = 0,
+    .vy = 1,
+    .wz = 0
+};
+
 void ChassisControl::update()
 {
-    // 先更新八个电机的反馈
     updateFeedback();
-
-    // 有电机离线，就不继续计算底盘控制
-    if (!enabled_ || !allMotorsOnline())
+    for (uint32_t i = 0; i < 4; ++i)
     {
+        wheel_targets_[i] = solveSwerveWheel(
+            target_velocity_,
+            chassis_config::WHEEL_POSITIONS[i]
+        );
+    }
+
+    // 失能时发送零电流，并清除闭环历史状态。
+    if (!enabled_)
+    {
+        for (auto& module : modules)
+        {
+            module.drive_speed_pid.reset();
+            module.steering_speed_pid.reset();
+        }
+
+        control_time_ready_ = false;
         stopMotors();
         return;
     }
 
-    chassis.setTargetVelocity({0.5f, 0.0f, 0.0f});  // 示例：向前 0.5 m/s
+    constexpr float TIMER_TICK_HZ = 100000.0f;
+    const uint32_t now_tick = __HAL_TIM_GET_COUNTER(&htim2);
 
-}
-
-
-extern "C" void Chassis_Control_Task(void *argument)
-{
-    uint32_t wake_tick = osKernelGetTickCount();
-
-    for(;;)
+    if (!control_time_ready_)
     {
-        wake_tick += pdMS_TO_TICKS(2);
-        osDelayUntil(wake_tick);
+        last_control_tick_ = now_tick;
+        control_time_ready_ = true;
+        return;
+    }
+
+    const uint32_t elapsed_ticks = now_tick - last_control_tick_;
+    last_control_tick_ = now_tick;
+    const float dt_s = static_cast<float>(elapsed_ticks) / TIMER_TICK_HZ;
+
+    CanFrame drive_frame{0x200, 8};
+    CanFrame steering_frame{0x1FE, 8};
+    bool drive_ready = false;
+    bool steering_ready = false;
+
+    for (uint32_t i = 0; i < 4; ++i)
+    {
+        auto& module = modules[i];
+
+        if (module.drive_received)
+        {
+            const float current = module.drive_speed_pid.update(
+                chassis_test_drive_rpm[i],
+                static_cast<float>(module.drive.feedback().speed_rpm),
+                dt_s
+            );
+            module.drive.setCurrentRaw(static_cast<int16_t>(current));
+
+            if (module.drive.packCommand(drive_frame))
+            {
+                drive_ready = true;
+            }
+        }
+
+        if (module.steering_received)
+        {
+            const float current = module.steering_speed_pid.update(
+                chassis_test_steering_rpm[i],
+                static_cast<float>(module.steering.feedback().speed_rpm),
+                dt_s
+            );
+            module.steering.setCurrentRaw(static_cast<int16_t>(current));
+
+            if (module.steering.packCommand(steering_frame))
+            {
+                steering_ready = true;
+            }
+        }
+    }
+
+    if (drive_ready)
+    {
+        can1().sendFrame(drive_frame);
+    }
+
+    if (steering_ready)
+    {
+        steeringBus().sendFrame(steering_frame);
     }
 }
 
+
+static ChassisControl chassis;
+static volatile uint32_t chassis_no_delay_count = 0;
+
+extern "C" void Chassis_Control_Task(void* argument)
+{
+    (void)argument;
+
+    constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(CHASSIS_PERIOD_MS);
+    uint32_t wake_tick = osKernelGetTickCount();
+
+    for (;;)
+    {
+
+        ChassisCommand command{};
+        const bool has_command = peekChassisCommand(command);
+
+        const bool enabled =
+            has_command &&
+            command.enabled &&
+            (HAL_GetTick() - command.received_at_ms <
+             CHASSIS_COMMAND_TIMEOUT_MS);
+
+        chassis.setEnabled(enabled);
+        chassis.setTargetVelocity(
+            enabled ? command.velocity : ChassisVelocity{}
+        );
+
+        chassis.update();
+
+        wake_tick += PERIOD_TICKS;
+
+        if (osDelayUntil(wake_tick) != osOK)
+        {
+            chassis_no_delay_count = chassis_no_delay_count + 1U;
+            osDelay(PERIOD_TICKS);
+            wake_tick = osKernelGetTickCount();
+        }
+    }
+}
