@@ -14,6 +14,80 @@ static BspCan& steeringBus()
     return STEERING_ON_CAN2 ? can2() : can1();
 }
 
+SwerveModule::SwerveModule(const SwerveModuleConfig& module_config)
+    : config(module_config),
+      steering(module_config.steering_id),
+      drive(module_config.drive_id)
+{
+}
+
+void SwerveModule::resetTarget()
+{
+    target = {};
+    target_ready = false;
+}
+
+void SwerveModule::resetControl()
+{
+    drive_speed_pid.reset();
+    steering_speed_pid.reset();
+
+    resetTarget();
+
+    drive.setCurrentRaw(0);
+    steering.setCurrentRaw(0);
+    steering.setVoltageRaw(0);
+}
+
+void SwerveModule::setTarget(SwerveWheelTarget raw_target)
+{
+    // 没有反馈或反馈已经超时，不能使用它进行目标优化。
+    const bool steering_online =
+        steering_received &&
+        (HAL_GetTick() - steering_last_rx <
+         chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
+
+    // 这里只检查参数范围，不代表已经完成实物标定。
+    const bool calibration_valid =
+        config.steering_zero_raw < 8192 &&
+        (config.steering_direction == 1 ||
+         config.steering_direction == -1);
+
+    if (!steering_online || !calibration_valid)
+    {
+        resetTarget();
+        return;
+    }
+
+    constexpr float RAD_PER_COUNT =
+        2.0f * 3.14159265358979323846f / 8192.0f;
+
+    // 先转成有符号整数，再计算编码器与零位的差。
+    const int32_t delta =
+        static_cast<int32_t>(steering.feedback().angle_raw) -
+        static_cast<int32_t>(config.steering_zero_raw);
+
+    current_angle_rad = wrapAngleRad(
+        static_cast<float>(config.steering_direction) *
+        static_cast<float>(delta) * RAD_PER_COUNT
+    );
+
+    // 首次使能，或反馈恢复后，用当前角度初始化保持目标。
+    if (!target_ready)
+    {
+        target = {0.0f, current_angle_rad};
+        target_ready = true;
+    }
+
+    // 使用上一次目标角度进行停车保持，再覆盖为本周期目标。
+    target = optimizeSwerveTarget(
+        raw_target,
+        current_angle_rad,
+        target.angle_rad,
+        chassis_config::WHEEL_STOP_SPEED_MPS
+    );
+}
+
 void ChassisControl::updateFeedback()
 {
     const auto receive = [this](BspCan& bus,
@@ -24,13 +98,13 @@ void ChassisControl::updateFeedback()
 
         for (uint32_t count = 0;
              count < MAX_FRAMES_PER_CYCLE && bus.recvFrame(frame);
-             ++count)
+             ++count)                                           // 条件：读到32帧之后的帧 或者 CAN的FIFO已经无帧可读 
         {
             const uint32_t parsed_at_ms = HAL_GetTick();
 
             for (auto& module : modules)
             {
-                if (read_steering && module.steering.onFrame(frame))
+                if (read_steering && module.steering.onFrame(frame))        // 此处是为了选择数据来自can1还是can2
                 {
                     module.steering_received = true;
                     module.steering_last_rx = parsed_at_ms;
@@ -47,9 +121,9 @@ void ChassisControl::updateFeedback()
         }
     };
 
-    receive(can1(), true, !STEERING_ON_CAN2);
+    receive(can1(), true, !STEERING_ON_CAN2);   // 此处只用can1
 
-    if constexpr (STEERING_ON_CAN2)
+    if constexpr (STEERING_ON_CAN2)                                             // can2宏定义失效
     {
         receive(can2(), false, true);
     }
@@ -57,19 +131,16 @@ void ChassisControl::updateFeedback()
 
 bool ChassisControl::allMotorsOnline() const
 {
-    constexpr uint32_t timeout_ms = 20;  // 暂定，后续根据反馈周期调整
-    uint32_t now = HAL_GetTick();
+    const uint32_t now_ms = HAL_GetTick();
 
     for (const auto& module : modules)
     {
-        if (!module.steering_received ||
-            now - module.steering_last_rx > timeout_ms)
-        {
-            return false;
-        }
-
         if (!module.drive_received ||
-            now - module.drive_last_rx > timeout_ms)
+            !module.steering_received ||
+            now_ms - module.drive_last_rx >=
+                chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS ||
+            now_ms - module.steering_last_rx >=
+                chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS)
         {
             return false;
         }
@@ -80,18 +151,22 @@ bool ChassisControl::allMotorsOnline() const
 
 void ChassisControl::stopMotors()
 {
-    CanFrame steering_frame{0x1FE, 8};  // 1～4 号 GM6020
-    CanFrame drive_frame{0x200, 8};     // 1～4 号 M3508
+    // 恢复运行时重新建立控制时间基准。
+    control_time_ready_ = false;
+
+    auto steering_frame = modules[0].steering.newFrame();
+    auto drive_frame = modules[0].drive.newFrame();
 
     for (auto& module : modules)
     {
-        module.steering.setCurrentRaw(0);
-        module.steering.packCommand(steering_frame);
+        module.resetControl();
 
-        module.drive.setCurrentRaw(0);
+        module.steering.packCommand(steering_frame);
         module.drive.packCommand(drive_frame);
     }
 
+    // 每个停止周期都提交零电流帧，
+    // 而不是只在进入停止状态时提交一次。
     steeringBus().sendFrame(steering_frame);
     can1().sendFrame(drive_frame);
 }
@@ -120,7 +195,7 @@ void ChassisControl::setTargetVelocity(ChassisVelocity velocity)
 
 static constexpr uint32_t CHASSIS_PERIOD_MS = 2;
 static volatile float chassis_test_drive_rpm[4]{};
-static volatile float chassis_test_steering_rpm[4]{};
+static volatile float chassis_test_steering_rpm[4]{100, 50, 50, 50};
 static volatile ChassisVelocity chassis_test_velocity{
     .vx = 0,
     .vy = 1,
@@ -130,26 +205,24 @@ static volatile ChassisVelocity chassis_test_velocity{
 void ChassisControl::update()
 {
     updateFeedback();
-    for (uint32_t i = 0; i < 4; ++i)
-    {
-        wheel_targets_[i] = solveSwerveWheel(
-            target_velocity_,
-            chassis_config::WHEEL_POSITIONS[i]
-        );
-    }
 
-    // 失能时发送零电流，并清除闭环历史状态。
+    // 先处理失能，避免失能期间反复初始化模块目标。
+    // if (!enabled_ || !allMotorsOnline())     // 后续可以加上如果有电机不在线,就不执行命令
     if (!enabled_)
     {
-        for (auto& module : modules)
-        {
-            module.drive_speed_pid.reset();
-            module.steering_speed_pid.reset();
-        }
-
         control_time_ready_ = false;
         stopMotors();
         return;
+    }
+
+    for (auto& module : modules)
+    {
+        const auto raw_target = solveSwerveWheel(
+            target_velocity_,
+            module.config.position
+        );                                          // 运动学逆解，将结果保存到对应舵轮模块，方便后续PID
+
+        module.setTarget(raw_target);               // 此处包含了最小转向角优化处理
     }
 
     constexpr float TIMER_TICK_HZ = 100000.0f;
@@ -166,16 +239,16 @@ void ChassisControl::update()
     last_control_tick_ = now_tick;
     const float dt_s = static_cast<float>(elapsed_ticks) / TIMER_TICK_HZ;
 
-    CanFrame drive_frame{0x200, 8};
-    CanFrame steering_frame{0x1FE, 8};
+    auto drive_frame = modules[0].drive.newFrame();
+    auto steering_frame = modules[0].steering.newFrame();
     bool drive_ready = false;
     bool steering_ready = false;
 
-    for (uint32_t i = 0; i < 4; ++i)
+    for (uint32_t i = 0; i < 4; ++i)                // 遍历四个舵轮模块，对每个模块做速度闭环
     {
-        auto& module = modules[i];
+        auto& module = modules[i];  // 取出其中一个舵轮(转向轮+驱动轮)
 
-        if (module.drive_received)
+        if (module.drive_received)                  // 如果驱动轮收到信号
         {
             const float current = module.drive_speed_pid.update(
                 chassis_test_drive_rpm[i],
@@ -190,7 +263,7 @@ void ChassisControl::update()
             }
         }
 
-        if (module.steering_received)
+        if (module.steering_received)               // 如果转向轮收到信号
         {
             const float current = module.steering_speed_pid.update(
                 chassis_test_steering_rpm[i],
@@ -232,13 +305,13 @@ extern "C" void Chassis_Control_Task(void* argument)
     {
 
         ChassisCommand command{};
-        const bool has_command = peekChassisCommand(command);
+        const bool has_command = peekChassisCommand(command); // 读取邮箱内最新的控制命令
 
         const bool enabled =
             has_command &&
             command.enabled &&
             (HAL_GetTick() - command.received_at_ms <
-             CHASSIS_COMMAND_TIMEOUT_MS);
+             CHASSIS_COMMAND_TIMEOUT_MS);                       //底盘使能的条件为：1.有命令 2.命令里使能底盘 3.命令未超时100ms
 
         chassis.setEnabled(enabled);
         chassis.setTargetVelocity(

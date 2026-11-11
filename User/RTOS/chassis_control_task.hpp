@@ -8,19 +8,42 @@
 
 #include "User/Algorithm/swerve_kinematics.hpp"
 
+#include "User/Config/chassis_config.hpp"
 
 struct SwerveModule
 {
+    // module_config 必须比模块对象活得更久。
+    // 当前传入的是具有静态生命周期的配置表。
+    explicit SwerveModule(const SwerveModuleConfig& module_config);
+
+    // 只引用配置，不在模块内复制或修改配置。
+    const SwerveModuleConfig& config;
+
     GM6020 steering;
     M3508 drive;
-    PID drive_speed_pid{5.0f, 20.0f, 0.0f, 3000.0f};
-    PID steering_speed_pid{0.0f, 0.0f, 0.0f, 1000.0f};
+
+    PID drive_speed_pid{5.0f, 20.0f, 0.0f, 5000.0f};
+    PID steering_speed_pid{20.0f, 1.1f, 0.0f, 5000.0f};
 
     bool steering_received = false;
     bool drive_received = false;
 
     uint32_t steering_last_rx = 0;
     uint32_t drive_last_rx = 0;
+
+    // 模块运行状态
+    float current_angle_rad = 0.0f;
+    SwerveWheelTarget target{};
+    bool target_ready = false;
+
+    // 接收原始逆解目标，内部完成反馈角度换算和目标优化。
+    void setTarget(SwerveWheelTarget raw_target);
+
+    // 清除目标及初始化状态。
+    void resetTarget();
+    
+        // 复位本模块的闭环状态、目标和输出给定。
+    void resetControl();
 };
 
 class ChassisControl
@@ -33,14 +56,14 @@ public:
 
 private:
     bool enabled_ = false;  // 上电默认不使能
+    // 固定顺序：左前、右前、右后、左后。
     SwerveModule modules[4] = {
-        {GM6020{1}, M3508{1}},
-        {GM6020{2}, M3508{2}},
-        {GM6020{3}, M3508{3}},
-        {GM6020{4}, M3508{4}}
-    };                      // 左前=1，右前=2，右后=3，左后=4（即顺时针）
+        SwerveModule{chassis_config::MODULES[0]},
+        SwerveModule{chassis_config::MODULES[1]},
+        SwerveModule{chassis_config::MODULES[2]},
+        SwerveModule{chassis_config::MODULES[3]}
+    };
     ChassisVelocity target_velocity_{};
-    SwerveWheelTarget wheel_targets_[4]{};
 
     uint32_t last_control_tick_ = 0;
     bool control_time_ready_ = false;
