@@ -1,5 +1,10 @@
 #include "M3508.hpp"
 
+CanFrame M3508::newFrame() const
+{
+    return CanFrame{commandId(), 8};
+}
+
 bool M3508::packCommand(CanFrame& frame) const
 {
     if (id_ < 1 || id_ > 8) {

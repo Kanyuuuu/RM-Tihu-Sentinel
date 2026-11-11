@@ -1,28 +1,60 @@
-#include "./GM6020.hpp"
+#include "GM6020.hpp"
 
+void GM6020::setVoltageRaw(int16_t voltage)
+{
+    if (voltage > 25000) voltage = 25000;
+    if (voltage < -25000) voltage = -25000;
+    target_voltage_ = voltage;
+}
 
+uint32_t GM6020::commandId(ControlMode mode) const
+{
+    return mode == ControlMode::Voltage
+        ? (id_ <= 4 ? 0x1FF : 0x2FF)
+        : commandId();
+}
+
+CanFrame GM6020::newFrame() const
+{
+    return newFrame(ControlMode::Current);
+}
+
+CanFrame GM6020::newFrame(ControlMode mode) const
+{
+    return CanFrame{commandId(mode), 8};
+}
 
 bool GM6020::packCommand(CanFrame& frame) const
 {
-    if (id_ < 1 || id_ > 7) {
+    if (id_ < 1 || id_ > 7 ||
+        frame.is_extended || frame.dlc != 8)
+    {
         return false;
     }
 
-    if (frame.is_extended ||
-        frame.id != commandId() ||
-        frame.dlc != 8) {
+    int16_t output = 0;
+
+    if (frame.id == commandId(ControlMode::Current))
+    {
+        output = target_current_;
+    }
+    else if (frame.id == commandId(ControlMode::Voltage))
+    {
+        output = target_voltage_;
+    }
+    else
+    {
+        // 帧不属于本电机的控制组，保持原帧不变。
         return false;
     }
 
-    // 1～4号占第0～3组，5～7号占另一帧的第0～2组。
     const uint8_t offset = ((id_ - 1) % 4) * 2;
+    const uint16_t value = static_cast<uint16_t>(output);
 
-    const uint16_t value =
-        static_cast<uint16_t>(target_current_);
-
-    // 只修改自己的两个字节。
+    // 只修改本电机的两个字节。
     frame.data[offset] =
         static_cast<uint8_t>(value >> 8);
+
     frame.data[offset + 1] =
         static_cast<uint8_t>(value & 0xFF);
 

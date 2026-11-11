@@ -29,6 +29,8 @@ public:
         return id_ <= 4 ? 0x200 : 0x1FF;
     }
 
+    // 创建本电机所属控制组的空白电流控制帧。
+    CanFrame newFrame() const;
     bool packCommand(CanFrame& frame) const;
     bool onFrame(const CanFrame& frame);
 
