@@ -5,7 +5,7 @@ CanFrame M3508::newFrame() const
     return CanFrame{commandId(), 8};
 }
 
-bool M3508::packCommand(CanFrame& frame) const
+bool M3508::writeCommandTo(CanFrame& frame) const
 {
     if (id_ < 1 || id_ > 8) {
         return false;

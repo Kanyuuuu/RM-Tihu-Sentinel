@@ -13,8 +13,7 @@
 
 #include "User/RTOS/imu_task.hpp"
 
-BMI088::InitResult imu_init_result =
-    BMI088::InitResult::AccelSpiError;
+#include "User/Config/chassis_config.hpp"
 
 namespace
 {
@@ -56,10 +55,25 @@ void setup()
     const auto test_command = vofa.registerCommand("test.value");
     configASSERT(test_command != Vofa<Channelnum>::INVALID_COMMAND);
 
+#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_SPEED
+    // 仅注册；命令由底盘任务消费。
+    const char* const steering_commands[] = {
+        "steer.kp",
+        "steer.ki",
+        "steer.kd",
+        "steer.rpm",
+        "enable"
+    };
+
+    for (const char* name : steering_commands)
+    {
+        const auto id = vofa.registerCommand(name);
+        configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
+    }
+#endif
+
     (void)can1();
     (void)can2();
-
-    imu_init_result = bmi088().init();
 
     HAL_TIM_Base_Start(&htim10);
     HAL_TIM_PWM_Start(&htim10, TIM_CHANNEL_1);

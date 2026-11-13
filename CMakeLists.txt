@@ -64,8 +64,11 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/Algorithm/mahony.cpp
     User/Algorithm/swerve_kinematics.cpp
 
+    User/Control/pid.cpp
+
     User/Module/Vofa.cpp
     User/Module/IMU.cpp
+    User/Module/SwerveModule.cpp
 
     User/RTOS/chassis_control_task.cpp
     User/RTOS/gimbal_control_task.cpp

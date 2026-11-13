@@ -16,6 +16,11 @@ static IMU imu_module{bmi088(), setImuHeaterDuty};
 extern "C" void IMU_Task(void* argument)
 {
     (void)argument;
+    
+    BMI088::InitResult imu_init_result =
+        BMI088::InitResult::AccelSpiError;
+
+    imu_init_result = bmi088().init();
 
     if (imu_init_result != BMI088::InitResult::Ok)
     {

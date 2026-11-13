@@ -38,8 +38,8 @@ public:
         uint16_t ch1; // 右摇杆上下
         uint16_t ch2; // 左摇杆左右
         uint16_t ch3; // 左摇杆上下
-        uint8_t  s1;  // 右侧拨杆
-        uint8_t  s2;  // 左侧拨杆
+        uint8_t  s1;  // 左侧拨杆
+        uint8_t  s2;  // 右侧拨杆
     };
 
     struct Mouse {

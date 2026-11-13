@@ -47,7 +47,7 @@ public:
 
     // 根据帧 ID 选择电流或电压给定。
     // 只填写本电机的两个字节。
-    bool packCommand(CanFrame& frame) const;
+    bool writeCommandTo(CanFrame& frame) const;
     bool onFrame(const CanFrame& frame);
 
     const Feedback& feedback() const

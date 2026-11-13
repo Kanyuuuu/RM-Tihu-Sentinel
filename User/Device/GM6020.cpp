@@ -24,7 +24,7 @@ CanFrame GM6020::newFrame(ControlMode mode) const
     return CanFrame{commandId(mode), 8};
 }
 
-bool GM6020::packCommand(CanFrame& frame) const
+bool GM6020::writeCommandTo(CanFrame& frame) const
 {
     if (id_ < 1 || id_ > 7 ||
         frame.is_extended || frame.dlc != 8)
