@@ -3,6 +3,10 @@
 
 void BspCan::init_filter()
 {
+    // 开启中断前完成两个对象及 mailbox 的构造。
+    (void)can1();
+    (void)can2();
+    
     CAN_FilterTypeDef can_filter_st{};
 
     can_filter_st.FilterActivation = ENABLE;
@@ -56,47 +60,84 @@ bool BspCan::sendFrame(const CanFrame& frame, uint32_t timeout){
     return true;
 }
 
-bool BspCan::recvFrame(CanFrame& frame){
-    const uint32_t tail = tail_.load();
+CanRxSlot* BspCan::mailbox(uint32_t feedback_id)
+{
+    if (hcan_ == &hcan1)
+    {
+        // CAN1：按当前底盘配置。
+        switch (feedback_id)
+        {
+        case 0x201: return &mailboxes_[0];
+        case 0x202: return &mailboxes_[1];
+        case 0x203: return &mailboxes_[2];
+        case 0x204: return &mailboxes_[3];
 
-    if (tail == head_.load()) {
-        return false;  // 队列空。
+        case 0x205: return &mailboxes_[4];
+        case 0x206: return &mailboxes_[5];
+        case 0x207: return &mailboxes_[6];
+        case 0x208: return &mailboxes_[7];
+
+        default: return nullptr;
+        }
     }
 
-    frame = rx_buffer_[tail];           // 先取出数据。
-    tail_.store((tail + 1) % RX_SIZE);   // 再更新读位置。
+    if (hcan_ == &hcan2)
+    {
+        // CAN2：先预留同样的 8 个 ID，后续按实际设备修改。
+        // 这里访问的是 CAN2 对象自己的 mailboxes_。
+        switch (feedback_id)
+        {
+        case 0x201: return &mailboxes_[0];
+        case 0x202: return &mailboxes_[1];
+        case 0x203: return &mailboxes_[2];
+        case 0x204: return &mailboxes_[3];
 
-    return true;
+        case 0x205: return &mailboxes_[4];
+        case 0x206: return &mailboxes_[5];
+        case 0x207: return &mailboxes_[6];
+        case 0x208: return &mailboxes_[7];
+
+        default: return nullptr;
+        }
+    }
+
+    return nullptr;
 }
 
 void BspCan::onRxInterrupt()
 {
     CAN_RxHeaderTypeDef header{};
-    CanFrame frame;
+    CanRxFrame rx{};
 
-    // 从硬件取出一帧。
     if (HAL_CAN_GetRxMessage(
-            hcan_, CAN_RX_FIFO0, &header, frame.data) != HAL_OK) {
+            hcan_,
+            CAN_RX_FIFO0,
+            &header,
+            rx.frame.data) != HAL_OK)
+    {
         return;
     }
 
-    if (header.RTR != CAN_RTR_DATA || header.DLC > 8) {
+    rx.received_at_ms = HAL_GetTick();
+
+    // 当前电机使用标准数据帧。
+    if (header.RTR != CAN_RTR_DATA ||
+        header.IDE != CAN_ID_STD ||
+        header.DLC > 8)
+    {
         return;
     }
 
-    frame.is_extended = (header.IDE == CAN_ID_EXT);
-    frame.id = frame.is_extended ? header.ExtId : header.StdId;
-    frame.dlc = header.DLC;
+    rx.frame.id = header.StdId;
+    rx.frame.dlc = static_cast<uint8_t>(header.DLC);
+    rx.frame.is_extended = false;
 
-    const uint32_t head = head_.load();
-    const uint32_t next = (head + 1) % RX_SIZE;
+    CanRxSlot* target = mailbox(rx.frame.id);
 
-    if (next == tail_.load()) {
-        return;  // 队列满，丢弃这帧。
+    if (target != nullptr)
+    {
+        target->enqueueFromISR(rx);
     }
-
-    rx_buffer_[head] = frame;  // 先写数据。
-    head_.store(next);         // 再更新写位置。
 }
 
 
@@ -124,3 +165,58 @@ extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     }
 }
 
+bool CanRxSlot::dequeue(CanRxFrame& out)
+{
+    // 保存原中断屏蔽状态，不能退出时无条件开启中断。
+    const uint32_t saved_primask = __get_PRIMASK();
+    __disable_irq();
+
+    if (count_ == 0)
+    {
+        __set_PRIMASK(saved_primask);
+        return false;
+    }
+
+    // 完整复制一帧及其时间戳。
+    out = buffer_[read_index_];
+
+    ++read_index_;
+    if (read_index_ == CAPACITY)
+    {
+        read_index_ = 0;
+    }
+
+    --count_;
+
+    __set_PRIMASK(saved_primask);
+    return true;
+}
+
+void CanRxSlot::enqueueFromISR(const CanRxFrame& rx)
+{
+    // 未满时，这里是空闲位置。
+    // 已满时，write_index_ 与 read_index_ 重合，
+    // 此次写入直接覆盖最旧帧。
+    buffer_[write_index_] = rx;
+
+    ++write_index_;
+    if (write_index_ == CAPACITY)
+    {
+        write_index_ = 0;
+    }
+
+    if (count_ == CAPACITY)
+    {
+        // 最旧帧已被覆盖，读位置前移。
+        // 元素数量仍保持 CAPACITY。
+        ++read_index_;
+        if (read_index_ == CAPACITY)
+        {
+            read_index_ = 0;
+        }
+    }
+    else
+    {
+        ++count_;
+    }
+}

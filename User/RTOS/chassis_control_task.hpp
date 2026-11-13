@@ -1,50 +1,12 @@
 #pragma once
 
 #include <cstdint>
-#include "User/Device/GM6020.hpp"
-#include "User/Device/M3508.hpp"
 
-#include "User/Control/pid.hpp"
+#include "User/Module/SwerveModule.hpp"
 
 #include "User/Algorithm/swerve_kinematics.hpp"
 
 #include "User/Config/chassis_config.hpp"
-
-struct SwerveModule
-{
-    // module_config 必须比模块对象活得更久。
-    // 当前传入的是具有静态生命周期的配置表。
-    explicit SwerveModule(const SwerveModuleConfig& module_config);
-
-    // 只引用配置，不在模块内复制或修改配置。
-    const SwerveModuleConfig& config;
-
-    GM6020 steering;
-    M3508 drive;
-
-    PID drive_speed_pid{5.0f, 20.0f, 0.0f, 5000.0f};
-    PID steering_speed_pid{20.0f, 1.1f, 0.0f, 5000.0f};
-
-    bool steering_received = false;
-    bool drive_received = false;
-
-    uint32_t steering_last_rx = 0;
-    uint32_t drive_last_rx = 0;
-
-    // 模块运行状态
-    float current_angle_rad = 0.0f;
-    SwerveWheelTarget target{};
-    bool target_ready = false;
-
-    // 接收原始逆解目标，内部完成反馈角度换算和目标优化。
-    void setTarget(SwerveWheelTarget raw_target);
-
-    // 清除目标及初始化状态。
-    void resetTarget();
-    
-        // 复位本模块的闭环状态、目标和输出给定。
-    void resetControl();
-};
 
 class ChassisControl
 {
@@ -71,6 +33,9 @@ private:
     bool allMotorsOnline() const;
     void updateFeedback();  // 更新电机反馈
     void stopMotors();
+#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_SPEED
+    void updateSteeringSpeedDebug();
+#endif
 };
 
 

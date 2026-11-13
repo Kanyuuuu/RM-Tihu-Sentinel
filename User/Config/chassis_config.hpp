@@ -2,7 +2,18 @@
 
 #include <cstdint>
 #include "User/Algorithm/swerve_kinematics.hpp"
+#define CHASSIS_MODE_NORMAL          0
+#define CHASSIS_MODE_STEERING_SPEED  1
 
+// 可以在这里修改，也可以通过编译器 -D 参数覆盖。
+#ifndef CHASSIS_CONTROL_MODE
+#define CHASSIS_CONTROL_MODE CHASSIS_MODE_STEERING_SPEED
+#endif
+
+#if CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL && \
+    CHASSIS_CONTROL_MODE != CHASSIS_MODE_STEERING_SPEED
+#error "Unsupported CHASSIS_CONTROL_MODE"
+#endif
 // 一个安装位置对应一条配置，不保存运行状态。
 struct SwerveModuleConfig
 {
@@ -24,6 +35,10 @@ struct SwerveModuleConfig
 
 namespace chassis_config
 {
+// 0 左前、1 右前、2 右后、3 左后。
+// 当前模块 0 的转向电机是 CAN1 上 ID=1 的 GM6020。
+inline constexpr uint32_t STEERING_DEBUG_MODULE = 3;
+
 // 沿用当前工程的尺寸占位值，实车装配后确认。
 inline constexpr float WHEELBASE_M = 0.40f;
 inline constexpr float TRACK_WIDTH_M = 0.30f;
