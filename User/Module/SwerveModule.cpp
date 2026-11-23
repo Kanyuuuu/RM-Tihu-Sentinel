@@ -2,10 +2,9 @@
 
 #include <cmath>
 #include <algorithm>
-#include "stm32f4xx_hal.h"
 
 SwerveModule::SwerveModule(const SwerveModuleConfig& module_config)
-    : config(module_config),
+    : config_(module_config),
       steering_(module_config.steering_id),
       drive_(module_config.drive_id)
 {
@@ -13,7 +12,7 @@ SwerveModule::SwerveModule(const SwerveModuleConfig& module_config)
 
 const WheelPosition& SwerveModule::position() const
 {
-    return config.position;
+    return config_.position;
 }
 
 const M3508& SwerveModule::drive() const
@@ -35,8 +34,8 @@ bool SwerveModule::onSteeringFrame(
         return false;
     }
 
-    steering_received = true;
-    steering_last_rx = now_ms;
+    steering_received_ = true;
+    steering_last_rx_ = now_ms;
     return true;
 }
 
@@ -49,57 +48,60 @@ bool SwerveModule::onDriveFrame(
         return false;
     }
 
-    drive_received = true;
-    drive_last_rx = now_ms;
+    drive_received_ = true;
+    drive_last_rx_ = now_ms;
     return true;
+}
+
+bool SwerveModule::isSteeringOnline(uint32_t now_ms) const
+{
+    return steering_received_ &&
+           (now_ms - steering_last_rx_ <
+            chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
+}
+
+bool SwerveModule::isDriveOnline(uint32_t now_ms) const
+{
+    return drive_received_ &&
+           (now_ms - drive_last_rx_ <
+            chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
 }
 
 bool SwerveModule::isOnline(uint32_t now_ms) const
 {
-    return steering_received && drive_received &&
-           (now_ms - steering_last_rx <
-            chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS) &&
-           (now_ms - drive_last_rx <
-            chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
+    return isSteeringOnline(now_ms) && isDriveOnline(now_ms);
 }
 
-void SwerveModule::resetTarget()
+void SwerveModule::setCurrents(WheelCurrent currents)
 {
-    target = {};
-    target_ready = false;
+    drive_.setCurrentRaw(currents.drive);
+    steering_.setCurrentRaw(currents.steer);
 }
 
 void SwerveModule::resetControl()
 {
-    drive_speed_pid.reset();
-    steering_angle_pid.reset();
-    steering_speed_pid.reset();
+    drive_speed_pid_.reset();
+    steering_angle_pid_.reset();
+    steering_speed_pid_.reset();
 
-    resetTarget();
-
-    drive_.setCurrentRaw(0);
-    steering_.setCurrentRaw(0);
+    target_.reset();
+    setCurrents({});
     steering_.setVoltageRaw(0);
 }
 
-void SwerveModule::setTarget(SwerveWheelTarget raw_target)
+std::optional<SwerveWheelTarget> SwerveModule::prepareTarget(
+    SwerveWheelTarget raw_target, uint32_t now_ms)
 {
-    // 没有反馈或反馈已经超时，不能使用它进行目标优化。
-    const bool steering_online =
-        steering_received &&
-        (HAL_GetTick() - steering_last_rx <
-         chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
-
     // 这里只检查参数范围，不代表已经完成实物标定。
     const bool calibration_valid =
-        config.steering_zero_raw < 8192 &&
-        (config.steering_direction == 1 ||
-         config.steering_direction == -1);
+        config_.steering_zero_raw < 8192 &&
+        (config_.steering_direction == 1 ||
+         config_.steering_direction == -1);
 
-    if (!steering_online || !calibration_valid)
+    if (!isSteeringOnline(now_ms) || !calibration_valid)
     {
-        resetTarget();
-        return;
+        target_.reset();
+        return std::nullopt;
     }
 
     constexpr float RAD_PER_COUNT =
@@ -108,44 +110,27 @@ void SwerveModule::setTarget(SwerveWheelTarget raw_target)
     // 先转成有符号整数，再计算编码器与零位的差。
     const int32_t delta =
         static_cast<int32_t>(steering_.feedback().angle_raw) -
-        static_cast<int32_t>(config.steering_zero_raw);
+        static_cast<int32_t>(config_.steering_zero_raw);
 
-    current_angle_rad = wrapAngleRad(
-        static_cast<float>(config.steering_direction) *
+    current_angle_rad_ = wrapAngleRad(
+        static_cast<float>(config_.steering_direction) *
         static_cast<float>(delta) * RAD_PER_COUNT
     );
 
-    // 首次使能，或反馈恢复后，用当前角度初始化保持目标。
-    if (!target_ready)
-    {
-        target = {0.0f, current_angle_rad};
-        target_ready = true;
-    }
-
-    // 使用上一次目标角度进行停车保持，再覆盖为本周期目标。
-    target = optimizeSwerveTarget(
+    // 首次使能或反馈恢复后，从实际舵角开始保持。
+    const float hold_angle_rad = target_ ? target_->angle_rad : current_angle_rad_;
+    target_ = optimizeSwerveTarget(
         raw_target,
-        current_angle_rad,
-        target.angle_rad,
+        current_angle_rad_,
+        hold_angle_rad,
         chassis_config::WHEEL_STOP_SPEED_MPS
     );
+    return target_;
 }
 
-void SwerveModule::updateDriveControl(float dt_s, uint32_t now_ms)
+int16_t SwerveModule::updateDriveControl(
+    const std::optional<SwerveWheelTarget>& target, float dt_s, uint32_t now_ms)
 {
-    const bool drive_online =
-        drive_received &&
-        (now_ms - drive_last_rx <
-         chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
-
-    // 优化后的驱动目标需要本模块的转向反馈有效。
-    const bool drive_target_valid =
-        target_ready &&
-        (now_ms - steering_last_rx <
-         chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS) &&
-        (config.drive_direction == 1 ||
-         config.drive_direction == -1);
-
     // 编译期计算换算系数；轮径未配置时不进行除法。
     constexpr float MPS_TO_MOTOR_RPM =
         (chassis_config::WHEEL_RADIUS_M > 0.0f &&
@@ -155,24 +140,31 @@ void SwerveModule::updateDriveControl(float dt_s, uint32_t now_ms)
             chassis_config::WHEEL_RADIUS_M))
         : 0.0f;
 
-    if (drive_online && drive_target_valid && MPS_TO_MOTOR_RPM > 0.0f)
+    if (!target || !isSteeringOnline(now_ms) || MPS_TO_MOTOR_RPM <= 0.0f ||
+        (config_.drive_direction != 1 && config_.drive_direction != -1))
     {
-        const float target_rpm =
-            target.speed_mps * MPS_TO_MOTOR_RPM *
-            static_cast<float>(config.drive_direction);
+        drive_speed_pid_.reset();
+        return 0;
+    }
 
-        const float current = drive_speed_pid.update(
-            target_rpm,
-            static_cast<float>(drive_.feedback().speed_rpm),
-            dt_s
-        );
-        drive_.setCurrentRaw(static_cast<int16_t>(current));
-    }
-    else
+    const float target_rpm = target->speed_mps * MPS_TO_MOTOR_RPM *
+                             static_cast<float>(config_.drive_direction);
+    return updateDriveSpeedControl(target_rpm, dt_s, now_ms);
+}
+
+int16_t SwerveModule::updateDriveSpeedControl(
+    float target_rotor_rpm, float dt_s, uint32_t now_ms)
+{
+    if (!isDriveOnline(now_ms) || !std::isfinite(target_rotor_rpm) ||
+        !std::isfinite(dt_s) || dt_s <= 0.0f)
     {
-        drive_speed_pid.reset();
-        drive_.setCurrentRaw(0);
+        drive_speed_pid_.reset();
+        return 0;
     }
+
+    const float feedback_rpm = static_cast<float>(drive_.feedback().speed_rpm);
+    const float current = drive_speed_pid_.update(target_rotor_rpm, feedback_rpm, dt_s);
+    return static_cast<int16_t>(std::clamp(current, -16384.0f, 16384.0f));
 }
 
 float SwerveModule::steeringAngleLoop(
@@ -186,7 +178,7 @@ float SwerveModule::steeringAngleLoop(
     );
 
     // 沿用原有角度环算法，输出单位为 rad/s。
-    return steering_angle_pid.update(
+    return steering_angle_pid_.update(
         angle_error_rad,
         0.0f,
         dt_s
@@ -198,7 +190,7 @@ float SwerveModule::steeringSpeedLoop(
     float feedback_rpm,
     float dt_s)
 {
-    return steering_speed_pid.update(
+    return steering_speed_pid_.update(
         target_rpm,
         feedback_rpm,
         dt_s
@@ -210,19 +202,13 @@ int16_t SwerveModule::updateSteeringSpeedControl(
     float dt_s,
     uint32_t now_ms)
 {
-    const bool steering_online =
-        steering_received &&
-        (now_ms - steering_last_rx <
-         chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
-
-    if (!steering_online ||
+    if (!isSteeringOnline(now_ms) ||
         !std::isfinite(target_rpm) ||
         !std::isfinite(dt_s) ||
         dt_s <= 0.0f)
     {
-        steering_angle_pid.reset();
-        steering_speed_pid.reset();
-        steering_.setCurrentRaw(0);
+        steering_angle_pid_.reset();
+        steering_speed_pid_.reset();
         return 0;
     }
 
@@ -234,39 +220,28 @@ int16_t SwerveModule::updateSteeringSpeedControl(
 
     // 最终输出限制在电机类支持的电流指令范围内。
     // PID 自身的输出限幅仍然保留。
-    const int16_t command = static_cast<int16_t>(
+    return static_cast<int16_t>(
         std::clamp(current_raw, -16384.0f, 16384.0f)
     );
-
-    steering_.setCurrentRaw(command);
-    return command;
 }
 
-void SwerveModule::updateSteeringControl(
-    float dt_s,
-    uint32_t now_ms)
+int16_t SwerveModule::updateSteeringControl(
+    const std::optional<SwerveWheelTarget>& target, float dt_s, uint32_t now_ms)
 {
-    const bool steering_online =
-        steering_received &&
-        (now_ms - steering_last_rx <
-         chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
-
     // 先检查角度控制所需的反馈和目标。
-    if (!steering_online ||
-        !target_ready ||
-        !std::isfinite(target.angle_rad) ||
-        !std::isfinite(current_angle_rad))
+    if (!target || !isSteeringOnline(now_ms) ||
+        !std::isfinite(target->angle_rad) ||
+        !std::isfinite(current_angle_rad_))
     {
-        steering_angle_pid.reset();
-        steering_speed_pid.reset();
-        steering_.setCurrentRaw(0);
-        return;
+        steering_angle_pid_.reset();
+        steering_speed_pid_.reset();
+        return 0;
     }
 
     // 角度外环：得到舵轮坐标下的目标角速度。
     const float target_omega_rad_s = steeringAngleLoop(
-        target.angle_rad,
-        current_angle_rad,
+        target->angle_rad,
+        current_angle_rad_,
         dt_s
     );
 
@@ -277,10 +252,10 @@ void SwerveModule::updateSteeringControl(
     const float target_rpm =
         target_omega_rad_s *
         RAD_S_TO_RPM *
-        static_cast<float>(config.steering_direction);
+        static_cast<float>(config_.steering_direction);
 
     // 通过公共速度控制入口执行内环。
-    (void)updateSteeringSpeedControl(
+    return updateSteeringSpeedControl(
         target_rpm,
         dt_s,
         now_ms
@@ -297,18 +272,18 @@ bool SwerveModule::bindFeedbackMailboxes(
         return false;
     }
 
-    if (config.steering_id < 1 || config.steering_id > 7 ||
-        config.drive_id < 1 || config.drive_id > 8)
+    if (config_.steering_id < 1 || config_.steering_id > 7 ||
+        config_.drive_id < 1 || config_.drive_id > 8)
     {
         return false;
     }
 
     // 与当前两种电机的反馈 ID 规则一致。
     CanRxSlot* steering_rx =
-        steering_bus.mailbox(0x204u + config.steering_id);
+        steering_bus.mailbox(0x204u + config_.steering_id);
 
     CanRxSlot* drive_rx =
-        drive_bus.mailbox(0x200u + config.drive_id);
+        drive_bus.mailbox(0x200u + config_.drive_id);
 
     if (steering_rx == nullptr || drive_rx == nullptr)
     {
@@ -348,12 +323,57 @@ void SwerveModule::updateFeedback()
     }
 }
 
-PID& SwerveModule::steeringSpeedPid()
+static bool setSpeedGains(
+    PID& pid,
+    float kp,
+    float ki,
+    float kd)
 {
-    return steering_speed_pid;
+    // 速度环只接受有限的非负增益。
+    if (!std::isfinite(kp) ||
+        !std::isfinite(ki) ||
+        !std::isfinite(kd) ||
+        kp < 0.0f ||
+        ki < 0.0f ||
+        kd < 0.0f)
+    {
+        return false;
+    }
+
+    // 重复设置相同参数，不清除积分等运行状态。
+    if (kp == pid.kp &&
+        ki == pid.ki &&
+        kd == pid.kd)
+    {
+        return true;
+    }
+
+    pid.kp = kp;
+    pid.ki = ki;
+    pid.kd = kd;
+
+    // 参数实际改变后，由模块自己复位控制器。
+    pid.reset();
+
+    return true;
+}
+
+bool SwerveModule::setSteeringSpeedGains(float kp, float ki, float kd)
+{
+    return setSpeedGains(steering_speed_pid_, kp, ki, kd);
+}
+
+bool SwerveModule::setDriveSpeedGains(float kp, float ki, float kd)
+{
+    return setSpeedGains(drive_speed_pid_, kp, ki, kd);
+}
+
+const PID& SwerveModule::driveSpeedPid() const
+{
+    return drive_speed_pid_;
 }
 
 const PID& SwerveModule::steeringSpeedPid() const
 {
-    return steering_speed_pid;
+    return steering_speed_pid_;
 }

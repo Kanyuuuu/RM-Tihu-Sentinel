@@ -7,7 +7,6 @@
 #include "User/BSP/bsp_uart.hpp"
 #include "User/Device/DR16.hpp"
 
-#include <algorithm>
 #include <atomic>
 
 namespace
@@ -23,17 +22,6 @@ std::atomic<QueueHandle_t> gimbal_mailbox{nullptr};
 StaticQueue_t shooter_queue_control{};
 uint8_t shooter_queue_storage[sizeof(ShooterCommand)]{};
 std::atomic<QueueHandle_t> shooter_mailbox{nullptr};
-
-float normalizeStick(uint16_t raw)
-{
-    constexpr float span =
-        DR16Receiver::CH_VALUE_MAX - DR16Receiver::CH_VALUE_OFFSET;
-
-    const float centered =
-        static_cast<float>(raw) - DR16Receiver::CH_VALUE_OFFSET;
-
-    return std::clamp(centered / span, -1.0f, 1.0f);
-}
 }
 
 bool peekChassisCommand(ChassisCommand& command)
@@ -118,16 +106,18 @@ extern "C" void Comm_Service_Task(void* argument)
             chassis_command = {};
             chassis_command.received_at_ms = data.received_at_ms;
 
-            const auto& rc = dr16.getRC();
+            const auto& rc = dr16.getNormalizedRC();
 
-            if (rc.s1 == DR16Receiver::SW_MID)
+            if (rc.s2 == DR16Receiver::SW_MID)
             {
+                chassis_command.debug_speed_stick = rc.left_x;
                 chassis_command.enabled = true;
+                chassis_command.mode = ChassisMode::Independent;
 
                 chassis_command.velocity = {
-                    max_linear_mps * normalizeStick(rc.ch1),
-                    -max_linear_mps * normalizeStick(rc.ch0),
-                    -max_yaw_rad_s * normalizeStick(rc.ch2)
+                    max_linear_mps * rc.left_y,
+                    -max_linear_mps * rc.left_x,
+                    -max_yaw_rad_s * rc.right_x
                 };
             }
 
@@ -141,6 +131,8 @@ extern "C" void Comm_Service_Task(void* argument)
         {
             chassis_command.enabled = false;
             chassis_command.velocity = {};
+            chassis_command.mode = ChassisMode::NoForce;
+            chassis_command.spin_speed_rad_s = 0.0f;
         }
 
         // 云台和发射的映射尚未实现，每周期明确输出失能。

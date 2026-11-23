@@ -4,16 +4,28 @@
 #include "User/Algorithm/swerve_kinematics.hpp"
 #define CHASSIS_MODE_NORMAL          0
 #define CHASSIS_MODE_STEERING_SPEED  1
+#define CHASSIS_MODE_DRIVE_SPEED     2
 
 // 可以在这里修改，也可以通过编译器 -D 参数覆盖。
 #ifndef CHASSIS_CONTROL_MODE
-#define CHASSIS_CONTROL_MODE CHASSIS_MODE_STEERING_SPEED
+#define CHASSIS_CONTROL_MODE CHASSIS_MODE_DRIVE_SPEED
 #endif
 
 #if CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL && \
-    CHASSIS_CONTROL_MODE != CHASSIS_MODE_STEERING_SPEED
+    CHASSIS_CONTROL_MODE != CHASSIS_MODE_STEERING_SPEED && \
+    CHASSIS_CONTROL_MODE != CHASSIS_MODE_DRIVE_SPEED
 #error "Unsupported CHASSIS_CONTROL_MODE"
 #endif
+#define CHASSIS_SPEED_TUNING (CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL)
+
+// 编译时选择给速来源：0 左摇杆，1 VOFA。
+#ifndef CHASSIS_DEBUG_RPM_FROM_VOFA
+#define CHASSIS_DEBUG_RPM_FROM_VOFA 0
+#endif
+#if CHASSIS_DEBUG_RPM_FROM_VOFA != 0 && CHASSIS_DEBUG_RPM_FROM_VOFA != 1
+#error "Unsupported debug speed source"
+#endif
+
 // 一个安装位置对应一条配置，不保存运行状态。
 struct SwerveModuleConfig
 {
@@ -36,8 +48,9 @@ struct SwerveModuleConfig
 namespace chassis_config
 {
 // 0 左前、1 右前、2 右后、3 左后。
-// 当前模块 0 的转向电机是 CAN1 上 ID=1 的 GM6020。
-inline constexpr uint32_t STEERING_DEBUG_MODULE = 3;
+inline constexpr uint32_t SPEED_DEBUG_MODULE = 0;
+// 调参时使用电机反馈坐标下的转子 RPM；整车运行不使用这个限幅。
+inline constexpr float DEBUG_MAX_ROTOR_RPM = 1000.0f;
 
 // 沿用当前工程的尺寸占位值，实车装配后确认。
 inline constexpr float WHEELBASE_M = 0.40f;

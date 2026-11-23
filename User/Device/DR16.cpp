@@ -8,6 +8,13 @@ bool channelValid(uint16_t value)
            value <= DR16Receiver::CH_VALUE_MAX;
 }
 
+float normalizeChannel(uint16_t value)
+{
+    constexpr float center = DR16Receiver::CH_VALUE_OFFSET;
+    constexpr float span = DR16Receiver::CH_VALUE_MAX - center;
+    return (value - center) / span;
+}
+
 bool switchValid(uint8_t value)
 {
     return value == DR16Receiver::SW_UP ||
@@ -34,6 +41,7 @@ DR16Receiver::DR16Receiver()
           SW_UNKNOWN,
           SW_UNKNOWN
       },
+      normalized_rc_data{},
       mouse_data{},
       key_data{}
 {
@@ -93,6 +101,14 @@ bool DR16Receiver::parse(const uint8_t* data, uint16_t length)
 
     // 全部检查通过，提交这一帧。
     rc_data = next_rc;
+    normalized_rc_data = {
+        normalizeChannel(next_rc.ch0),
+        normalizeChannel(next_rc.ch1),
+        normalizeChannel(next_rc.ch2),
+        normalizeChannel(next_rc.ch3),
+        static_cast<SwitchState>(next_rc.s1),
+        static_cast<SwitchState>(next_rc.s2)
+    };
     mouse_data = next_mouse;
     key_data = next_key;
 

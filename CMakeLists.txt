@@ -69,12 +69,15 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/Module/Vofa.cpp
     User/Module/IMU.cpp
     User/Module/SwerveModule.cpp
+    User/Module/chassis.cpp
 
     User/RTOS/chassis_control_task.cpp
     User/RTOS/gimbal_control_task.cpp
     User/RTOS/shooter_control_task.cpp
     User/RTOS/comm_service_task.cpp
     User/RTOS/imu_task.cpp
+
+    User/Debug/motor_speed_debug.cpp
 )
 
 # Add include paths

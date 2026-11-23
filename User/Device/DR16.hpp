@@ -42,6 +42,16 @@ public:
         uint8_t  s2;  // 右侧拨杆
     };
 
+    // 摇杆范围为 [-1, 1]，中位为 0，正负方向沿用协议原值。
+    struct NormalizedRC {
+        float right_x;
+        float right_y;
+        float left_x;
+        float left_y;
+        SwitchState s1;
+        SwitchState s2;
+    };
+
     struct Mouse {
         int16_t x;
         int16_t y;
@@ -56,6 +66,7 @@ public:
 
 private:
     RC       rc_data;
+    NormalizedRC normalized_rc_data;
     Mouse    mouse_data;
     Keyboard key_data;
 
@@ -63,12 +74,13 @@ public:
     DR16Receiver();
 
     // 核心解析函数：传入底层收到的 18 字节数组
-        // 成功：更新内部状态并返回 true。
+    // 成功：更新内部状态并返回 true。
     // 失败：保留上一份有效状态，返回 false。
     bool parse(const uint8_t* data, uint16_t length);
 
     // --- 数据获取接口 (Getters) ---
     const RC& getRC() const { return rc_data; }
+    const NormalizedRC& getNormalizedRC() const { return normalized_rc_data; }
     const Mouse& getMouse() const { return mouse_data; }
     const Keyboard& getKeyboard() const { return key_data; }
 

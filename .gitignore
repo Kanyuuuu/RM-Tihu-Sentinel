@@ -1,7 +1,7 @@
 # --- 编译与调试产物 ---
 build/
 debug-results/
-Debug/
+/Debug/
 Release/
 *.o
 *.d

@@ -14,6 +14,9 @@
 #include "User/RTOS/imu_task.hpp"
 
 #include "User/Config/chassis_config.hpp"
+#if CHASSIS_SPEED_TUNING
+#include "User/Debug/motor_speed_debug.hpp"
+#endif
 
 namespace
 {
@@ -55,21 +58,8 @@ void setup()
     const auto test_command = vofa.registerCommand("test.value");
     configASSERT(test_command != Vofa<Channelnum>::INVALID_COMMAND);
 
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_SPEED
-    // 仅注册；命令由底盘任务消费。
-    const char* const steering_commands[] = {
-        "steer.kp",
-        "steer.ki",
-        "steer.kd",
-        "steer.rpm",
-        "enable"
-    };
-
-    for (const char* name : steering_commands)
-    {
-        const auto id = vofa.registerCommand(name);
-        configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
-    }
+#if CHASSIS_SPEED_TUNING
+    motor_speed_debug::registerCommands();
 #endif
 
     (void)can1();

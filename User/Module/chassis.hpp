@@ -1,0 +1,103 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+#include "User/Config/chassis_config.hpp"
+#include "User/Module/SwerveModule.hpp"
+#include "User/Module/chassis_command.hpp"
+
+// 底盘对外提供的状态快照。
+struct ChassisStatus
+{
+    // 快照是否已更新过，以及最近一次更新时间。
+    bool updated = false;
+    uint32_t updated_at_ms = 0;
+
+    // 外部请求。
+    bool enabled_requested = false;
+
+    // 最近接收的请求是否仍在有效期内，不代表允许执行。
+    bool command_fresh = false;
+
+    // 本周期控制实际采用的模式。
+    ChassisMode mode = ChassisMode::NoForce;
+
+    // 模式处理后的整车目标速度，不是实际运动反馈。
+    ChassisVelocity control_velocity{};
+
+    // 本周期控制帧是否全部打包并提交成功。
+    // 不代表总线传输完成或电机已经执行。
+    bool output_submitted = false;
+
+    // 模块顺序：左前、右前、右后、左后。
+    bool steering_online[4]{};
+    bool drive_online[4]{};
+};
+
+class Chassis
+{
+public:
+    // 顺序：左前、右前、右后、左后；固定大小，不动态分配。
+    using WheelTargets = std::array<SwerveWheelTarget, 4>;
+    using Currents = std::array<WheelCurrent, 4>;
+
+    // 初始化：绑定各舵轮模块的反馈接收槽位。
+    void init();
+
+    // 读取并更新电机反馈。
+    void updateFeedback();
+
+    // 执行编译时选定的控制流程，返回本周期四组电流给定。
+    Currents runControlCycle(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
+
+    // 将传入的四组给定打包并提交到 CAN。
+    bool sendOutput(const Currents& currents);
+
+    // 汇总本周期状态，不发送控制或调试数据。
+    void updateStatus(const ChassisCommand& command, bool command_fresh,
+                      uint32_t now_ms, bool output_submitted);
+
+#if CHASSIS_SPEED_TUNING
+    // 发布本周期调试结果，不读取命令。
+    void publishDebug(uint32_t now_ms, const Currents& currents) const;
+#endif
+
+    // 在 updateStatus() 后取得本周期状态副本。
+    // 跨任务使用时，由所属任务通过队列发布。
+    ChassisStatus status() const;
+
+private:
+    WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
+
+    // TIM2 实测的闭环间隔，单位 s；首次使能时返回 0。
+    float controlDt();
+
+    // 复位控制器、目标和输出给定，不发送 CAN。
+    void resetControl();
+
+    // 拥有的对象：四个舵轮模块。
+    // 顺序固定为左前、右前、右后、左后。
+    SwerveModule modules_[4] = {
+        SwerveModule{chassis_config::MODULES[0]},
+        SwerveModule{chassis_config::MODULES[1]},
+        SwerveModule{chassis_config::MODULES[2]},
+        SwerveModule{chassis_config::MODULES[3]}
+    };
+
+    // 本拍控制采用的模式和整车速度。
+    ChassisMode mode_ = ChassisMode::NoForce;
+    ChassisVelocity control_velocity_{};
+
+    // 控制计时：用于计算电机闭环的实际时间间隔。
+    uint32_t last_control_tick_ = 0;
+    bool control_time_ready_ = false;
+
+#if CHASSIS_SPEED_TUNING
+    // 本拍应用的转子转速，供调试显示。
+    float debug_target_rpm_ = 0.0f;
+#endif
+
+    // 对外快照：由 updateStatus() 汇总更新。
+    ChassisStatus status_{};
+};
