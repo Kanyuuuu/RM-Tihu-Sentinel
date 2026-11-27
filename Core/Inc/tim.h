@@ -39,6 +39,8 @@ extern TIM_HandleTypeDef htim4;
 extern TIM_HandleTypeDef htim10;
 
 /* USER CODE BEGIN Private defines */
+/* TIM2: 84 MHz / (PSC + 1), PSC = 839. */
+#define TIM2_COUNTER_HZ 100000U
 
 /* USER CODE END Private defines */
 

@@ -41,7 +41,20 @@ void setup()
 {
     initDwt();
 
-    BspCan::init_filter();
+    // TIM2 是控制和运行统计共用的自由运行计数器。
+    if (HAL_TIM_Base_Start(&htim2) != HAL_OK)
+    {
+        Error_Handler();
+        return;
+    }
+
+    const auto can_start = BspCan::startBuses();
+    if (can_start != BspCan::StartResult::Ok)
+    {
+        Error_Handler();
+        return;
+    }
+
     // 绑定：VOFA 使用 USART6 发送。
     const bool linked = vofa.link(uart6());
     configASSERT(linked);
@@ -61,9 +74,6 @@ void setup()
 #if CHASSIS_SPEED_TUNING
     motor_speed_debug::registerCommands();
 #endif
-
-    (void)can1();
-    (void)can2();
 
     HAL_TIM_Base_Start(&htim10);
     HAL_TIM_PWM_Start(&htim10, TIM_CHANNEL_1);

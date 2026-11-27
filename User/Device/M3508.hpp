@@ -14,25 +14,21 @@ public:
     };
 
     // id 是 C620 电调设置的 ID，范围 1～8。
-    explicit M3508(uint8_t id) : id_(id) {}
+    explicit constexpr M3508(uint8_t id) : id_(id) {}
 
-    void setCurrentRaw(int16_t current)
-    {
-        if (current > 16384) current = 16384;
-        if (current < -16384) current = -16384;
+    constexpr bool hasValidId() const { return id_ >= 1 && id_ <= 8; }
+    constexpr uint32_t feedbackId() const { return 0x200u + id_; }
 
-        target_current_ = current;
-    }
-
-    uint32_t commandId() const
+    constexpr uint32_t commandId() const
     {
         return id_ <= 4 ? 0x200 : 0x1FF;
     }
 
     // 创建本电机所属控制组的空白电流控制帧。
     CanFrame newFrame() const;
-    bool writeCommandTo(CanFrame& frame) const;
-    bool onFrame(const CanFrame& frame);
+    bool writeCurrentTo(CanFrame& frame, int16_t current_raw) const;
+    // 校验帧并更新 feedback_；返回 false 时保留上一份反馈。
+    bool parseFeedbackFrame(const CanFrame& frame);
 
     const Feedback& feedback() const
     {
@@ -48,6 +44,5 @@ public:
 
 private:
     uint8_t id_;
-    int16_t target_current_ = 0;
     Feedback feedback_{};
 };

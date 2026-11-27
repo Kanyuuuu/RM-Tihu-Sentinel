@@ -1,13 +1,15 @@
 #include "M3508.hpp"
 
+#include <algorithm>
+
 CanFrame M3508::newFrame() const
 {
     return CanFrame{commandId(), 8};
 }
 
-bool M3508::writeCommandTo(CanFrame& frame) const
+bool M3508::writeCurrentTo(CanFrame& frame, int16_t current_raw) const
 {
-    if (id_ < 1 || id_ > 8) {
+    if (!hasValidId()) {
         return false;
     }
 
@@ -19,7 +21,7 @@ bool M3508::writeCommandTo(CanFrame& frame) const
 
     const uint8_t offset = ((id_ - 1) % 4) * 2;
     const uint16_t value =
-        static_cast<uint16_t>(target_current_);
+        static_cast<uint16_t>(std::clamp<int16_t>(current_raw, -16384, 16384));
 
     // 只修改本电机的两个字节，保留同组其他电机的指令。
     frame.data[offset] =
@@ -31,14 +33,14 @@ bool M3508::writeCommandTo(CanFrame& frame) const
     return true;
 }
 
-bool M3508::onFrame(const CanFrame& frame)
+bool M3508::parseFeedbackFrame(const CanFrame& frame)
 {
-    if (id_ < 1 || id_ > 8) {
+    if (!hasValidId()) {
         return false;
     }
 
     if (frame.is_extended ||
-        frame.id != 0x200u + id_ ||
+        frame.id != feedbackId() ||
         frame.dlc != 8) {
         return false;
     }

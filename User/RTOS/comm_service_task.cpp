@@ -24,10 +24,10 @@ uint8_t shooter_queue_storage[sizeof(ShooterCommand)]{};
 std::atomic<QueueHandle_t> shooter_mailbox{nullptr};
 }
 
-bool peekChassisCommand(ChassisCommand& command)
+bool takeChassisCommand(ChassisCommand& command)
 {
     const auto queue = chassis_mailbox.load(std::memory_order_acquire);
-    return queue != nullptr && xQueuePeek(queue, &command, 0) == pdPASS;
+    return queue != nullptr && xQueueReceive(queue, &command, 0) == pdPASS;
 }
 
 bool peekGimbalCommand(GimbalCommand& command)
@@ -66,8 +66,7 @@ extern "C" void Comm_Service_Task(void* argument)
     GimbalCommand gimbal_command{};
     ShooterCommand shooter_command{};
 
-    // 先填入默认失能命令，再公开邮箱。
-    xQueueOverwrite(chassis_queue, &chassis_command);
+    // 底盘邮箱从空开始，收到有效遥控帧后再发布。
     xQueueOverwrite(gimbal_queue, &gimbal_command);
     xQueueOverwrite(shooter_queue, &shooter_command);
 
@@ -89,6 +88,7 @@ extern "C" void Comm_Service_Task(void* argument)
 
     for (;;)
     {
+        bool received_chassis_command = false;
         // 非阻塞读取；限制每周期的处理量，避免持续收包占满任务。
         for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH; ++i)
         {
@@ -110,7 +110,8 @@ extern "C" void Comm_Service_Task(void* argument)
 
             if (rc.s2 == DR16Receiver::SW_MID)
             {
-                chassis_command.debug_speed_stick = rc.left_x;
+                // 单电机调速使用右摇杆纵轴。
+                chassis_command.debug_speed_stick = rc.right_y;
                 chassis_command.enabled = true;
                 chassis_command.mode = ChassisMode::Independent;
 
@@ -121,18 +122,15 @@ extern "C" void Comm_Service_Task(void* argument)
                 };
             }
 
+            received_chassis_command = true;
+
             // 上档：上位机尚未接入，保持失能。
             // 下档：保持失能。
         }
 
-        // 没有新有效帧时，沿用旧命令，但仍然检查超时。
-        if (HAL_GetTick() - chassis_command.received_at_ms >=
-            CHASSIS_COMMAND_TIMEOUT_MS)
+        if (received_chassis_command)
         {
-            chassis_command.enabled = false;
-            chassis_command.velocity = {};
-            chassis_command.mode = ChassisMode::NoForce;
-            chassis_command.spin_speed_rad_s = 0.0f;
+            xQueueOverwrite(chassis_queue, &chassis_command);
         }
 
         // 云台和发射的映射尚未实现，每周期明确输出失能。
@@ -144,8 +142,6 @@ extern "C" void Comm_Service_Task(void* argument)
         shooter_command.received_at_ms =
             chassis_command.received_at_ms;
 
-        // 每周期每个邮箱只发布一次，各消费者只读取自己的邮箱。
-        xQueueOverwrite(chassis_queue, &chassis_command);
         xQueueOverwrite(gimbal_queue, &gimbal_command);
         xQueueOverwrite(shooter_queue, &shooter_command);
 

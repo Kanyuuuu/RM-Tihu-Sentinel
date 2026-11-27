@@ -65,12 +65,23 @@ private:
 class BspCan
 {
 public:
-    static void init_filter();
+    enum class StartResult : uint8_t
+    {
+        Ok, Can1FilterFailed, Can2FilterFailed, Can1StartFailed, Can2StartFailed,
+        Can1RxNotificationFailed, Can2RxNotificationFailed
+    };
+
+    // 在任务启动前调用一次。返回第一个失败的步骤。
+    static StartResult startBuses();
     explicit BspCan(CAN_HandleTypeDef* hcan);
 
-    bool start();
+    // 立即尝试提交，发送邮箱满时返回 false。
+    bool sendFrame(const CanFrame& frame);
 
-    bool sendFrame(const CanFrame& frame, uint32_t timeout = 100);
+    static constexpr bool supportsFeedbackId(uint32_t id)
+    {
+        return id >= FIRST_FEEDBACK_ID && id <= LAST_FEEDBACK_ID;
+    }
 
     // 根据本总线上的反馈 ID，取得对应电机的 mailbox。
     // 没有配置该 ID 时返回 nullptr。
@@ -82,8 +93,9 @@ public:
 private:
     CAN_HandleTypeDef* hcan_;
 
-    // 每条总线各自拥有 8 个独立 mailbox。
-    CanRxSlot mailboxes_[8]{};
+    static constexpr uint32_t FIRST_FEEDBACK_ID = 0x201;
+    static constexpr uint32_t LAST_FEEDBACK_ID = 0x208;
+    CanRxSlot mailboxes_[LAST_FEEDBACK_ID - FIRST_FEEDBACK_ID + 1]{};
 };
 
 BspCan& can1();

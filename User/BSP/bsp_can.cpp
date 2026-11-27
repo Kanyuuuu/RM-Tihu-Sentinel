@@ -1,35 +1,38 @@
 #include "./bsp_can.hpp"
 #include "can.h"
 
-void BspCan::init_filter()
+BspCan::StartResult BspCan::startBuses()
 {
-    // 开启中断前完成两个对象及 mailbox 的构造。
-    (void)can1();
-    (void)can2();
-    
-    CAN_FilterTypeDef can_filter_st{};
+    // 两条总线的接收邮箱都须在打开中断前构造完毕。
+    auto* const first = can1().hcan_;
+    auto* const second = can2().hcan_;
 
-    can_filter_st.FilterActivation = ENABLE;
-    can_filter_st.FilterMode = CAN_FILTERMODE_IDMASK;
-    can_filter_st.FilterScale = CAN_FILTERSCALE_32BIT;
-    can_filter_st.FilterIdHigh = 0x0000;
-    can_filter_st.FilterIdLow = 0x0000;
-    can_filter_st.FilterMaskIdHigh = 0x0000;
-    can_filter_st.FilterMaskIdLow = 0x0000;
-    can_filter_st.FilterBank = 0;
-    can_filter_st.FilterFIFOAssignment = CAN_RX_FIFO0;
+    CAN_FilterTypeDef filter{};
+    filter.FilterActivation = ENABLE;
+    filter.FilterMode = CAN_FILTERMODE_IDMASK;
+    filter.FilterScale = CAN_FILTERSCALE_32BIT;
+    filter.FilterFIFOAssignment = CAN_RX_FIFO0;
+    filter.SlaveStartFilterBank = 14;
 
-    can_filter_st.SlaveStartFilterBank = 14;
-    
-    HAL_CAN_ConfigFilter(&hcan1, &can_filter_st);
-    HAL_CAN_Start(&hcan1);
-    HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
+    filter.FilterBank = 0;
+    if (HAL_CAN_ConfigFilter(first, &filter) != HAL_OK)
+        return StartResult::Can1FilterFailed;
 
-    can_filter_st.FilterBank = 14;
+    filter.FilterBank = filter.SlaveStartFilterBank;
+    if (HAL_CAN_ConfigFilter(second, &filter) != HAL_OK)
+        return StartResult::Can2FilterFailed;
 
-    HAL_CAN_ConfigFilter(&hcan2, &can_filter_st);
-    HAL_CAN_Start(&hcan2);
-    HAL_CAN_ActivateNotification(&hcan2, CAN_IT_RX_FIFO0_MSG_PENDING);   
+    if (HAL_CAN_Start(first) != HAL_OK)
+        return StartResult::Can1StartFailed;
+    if (HAL_CAN_Start(second) != HAL_OK)
+        return StartResult::Can2StartFailed;
+
+    if (HAL_CAN_ActivateNotification(first, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
+        return StartResult::Can1RxNotificationFailed;
+    if (HAL_CAN_ActivateNotification(second, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
+        return StartResult::Can2RxNotificationFailed;
+
+    return StartResult::Ok;
 }
 
 // 构造函数的实现
@@ -37,7 +40,8 @@ BspCan::BspCan(CAN_HandleTypeDef* hcan) : hcan_(hcan)
 {
 }
 
-bool BspCan::sendFrame(const CanFrame& frame, uint32_t timeout){
+bool BspCan::sendFrame(const CanFrame& frame)
+{
     CAN_TxHeaderTypeDef tx_header{};
     uint32_t tx_mailbox;
 
@@ -62,46 +66,11 @@ bool BspCan::sendFrame(const CanFrame& frame, uint32_t timeout){
 
 CanRxSlot* BspCan::mailbox(uint32_t feedback_id)
 {
-    if (hcan_ == &hcan1)
+    if ((hcan_ != &hcan1 && hcan_ != &hcan2) || !supportsFeedbackId(feedback_id))
     {
-        // CAN1：按当前底盘配置。
-        switch (feedback_id)
-        {
-        case 0x201: return &mailboxes_[0];
-        case 0x202: return &mailboxes_[1];
-        case 0x203: return &mailboxes_[2];
-        case 0x204: return &mailboxes_[3];
-
-        case 0x205: return &mailboxes_[4];
-        case 0x206: return &mailboxes_[5];
-        case 0x207: return &mailboxes_[6];
-        case 0x208: return &mailboxes_[7];
-
-        default: return nullptr;
-        }
+        return nullptr;
     }
-
-    if (hcan_ == &hcan2)
-    {
-        // CAN2：先预留同样的 8 个 ID，后续按实际设备修改。
-        // 这里访问的是 CAN2 对象自己的 mailboxes_。
-        switch (feedback_id)
-        {
-        case 0x201: return &mailboxes_[0];
-        case 0x202: return &mailboxes_[1];
-        case 0x203: return &mailboxes_[2];
-        case 0x204: return &mailboxes_[3];
-
-        case 0x205: return &mailboxes_[4];
-        case 0x206: return &mailboxes_[5];
-        case 0x207: return &mailboxes_[6];
-        case 0x208: return &mailboxes_[7];
-
-        default: return nullptr;
-        }
-    }
-
-    return nullptr;
+    return &mailboxes_[feedback_id - FIRST_FEEDBACK_ID];
 }
 
 void BspCan::onRxInterrupt()

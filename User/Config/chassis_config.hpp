@@ -18,7 +18,7 @@
 #endif
 #define CHASSIS_SPEED_TUNING (CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL)
 
-// 编译时选择给速来源：0 左摇杆，1 VOFA。
+// 编译时选择给速来源：0 遥控器，1 VOFA。
 #ifndef CHASSIS_DEBUG_RPM_FROM_VOFA
 #define CHASSIS_DEBUG_RPM_FROM_VOFA 0
 #endif
@@ -47,10 +47,14 @@ struct SwerveModuleConfig
 
 namespace chassis_config
 {
+enum class CanBus { Can1, Can2 };
+inline constexpr CanBus DRIVE_BUS = CanBus::Can1;
+inline constexpr CanBus STEERING_BUS = CanBus::Can1;
+
 // 0 左前、1 右前、2 右后、3 左后。
 inline constexpr uint32_t SPEED_DEBUG_MODULE = 0;
 // 调参时使用电机反馈坐标下的转子 RPM；整车运行不使用这个限幅。
-inline constexpr float DEBUG_MAX_ROTOR_RPM = 1000.0f;
+inline constexpr float DEBUG_MAX_ROTOR_RPM = 2500.0f;
 
 // 沿用当前工程的尺寸占位值，实车装配后确认。
 inline constexpr float WHEELBASE_M = 0.40f;

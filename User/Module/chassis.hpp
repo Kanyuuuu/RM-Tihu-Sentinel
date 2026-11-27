@@ -7,6 +7,14 @@
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
 
+// 本次输出的打包结果，以及两张 CAN 帧各自的提交结果。
+struct ChassisOutputResult
+{
+    bool frames_packed = false;
+    bool drive_submitted = false;
+    bool steering_submitted = false;
+};
+
 // 底盘对外提供的状态快照。
 struct ChassisStatus
 {
@@ -26,9 +34,11 @@ struct ChassisStatus
     // 模式处理后的整车目标速度，不是实际运动反馈。
     ChassisVelocity control_velocity{};
 
-    // 本周期控制帧是否全部打包并提交成功。
-    // 不代表总线传输完成或电机已经执行。
-    bool output_submitted = false;
+    // 本拍的打包及本机 CAN 邮箱提交结果。
+    ChassisOutputResult output{};
+    // 从底盘对象初始化起，分别累计 sendFrame() 返回 false 的次数。
+    uint32_t drive_submit_failures = 0;
+    uint32_t steering_submit_failures = 0;
 
     // 模块顺序：左前、右前、右后、左后。
     bool steering_online[4]{};
@@ -52,11 +62,11 @@ public:
     Currents runControlCycle(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
 
     // 将传入的四组给定打包并提交到 CAN。
-    bool sendOutput(const Currents& currents);
+    ChassisOutputResult sendOutput(const Currents& currents);
 
     // 汇总本周期状态，不发送控制或调试数据。
     void updateStatus(const ChassisCommand& command, bool command_fresh,
-                      uint32_t now_ms, bool output_submitted);
+                      uint32_t now_ms, ChassisOutputResult output);
 
 #if CHASSIS_SPEED_TUNING
     // 发布本周期调试结果，不读取命令。
@@ -68,12 +78,17 @@ public:
     ChassisStatus status() const;
 
 private:
+#if CHASSIS_SPEED_TUNING
+    Currents runMotorSpeedTest(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
+#else
+    Currents runChassisControl(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
+#endif
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
 
     // TIM2 实测的闭环间隔，单位 s；首次使能时返回 0。
     float controlDt();
 
-    // 复位控制器、目标和输出给定，不发送 CAN。
+    // 复位控制器、目标和计时基准。
     void resetControl();
 
     // 拥有的对象：四个舵轮模块。
@@ -97,6 +112,10 @@ private:
     // 本拍应用的转子转速，供调试显示。
     float debug_target_rpm_ = 0.0f;
 #endif
+
+    // 在每次实际提交后更新，发布状态和复位 PID 时都保留累计值。
+    uint32_t drive_submit_failures_ = 0;
+    uint32_t steering_submit_failures_ = 0;
 
     // 对外快照：由 updateStatus() 汇总更新。
     ChassisStatus status_{};

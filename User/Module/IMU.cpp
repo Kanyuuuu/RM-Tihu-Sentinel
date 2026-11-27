@@ -1,5 +1,6 @@
 #include "IMU.hpp"
 #include "main.h"
+#include "tim.h"
 #include <cmath>
 
 IMU::IMU(BMI088& device, HeaterOutput heater_output)
@@ -112,7 +113,6 @@ IMU::Vector3 IMU::gyroBias() const
 
 void IMU::updateAttitude(uint32_t timer_tick)
 {
-    constexpr float TIMER_TICK_HZ = 100000.0f;
 
     data_.attitude_valid = false;
 
@@ -156,7 +156,7 @@ void IMU::updateAttitude(uint32_t timer_tick)
         last_attitude_tick_ = timer_tick;
 
         attitude_dt_ =
-            static_cast<float>(elapsed_ticks) / TIMER_TICK_HZ;
+            static_cast<float>(elapsed_ticks) / TIM2_COUNTER_HZ;
 
         if (attitude_dt_ <= 0.0f || attitude_dt_ > 0.05f)
         {

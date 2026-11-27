@@ -22,14 +22,14 @@ extern "C" void Chassis_Control_Task(void* argument)
     uint32_t wake_tick = osKernelGetTickCount();
 
     ChassisCommand command{};
-    bool have_command = false;
+    bool command_fresh = false;
 
     for (;;)
     {
         // 接收底盘请求，保留来源的原始接收时间。
-        if (peekChassisCommand(command))
+        if (takeChassisCommand(command))
         {
-            have_command = true;
+            command_fresh = true;
         }
 
         // 没有读到请求时，也继续执行控制周期。
@@ -38,13 +38,15 @@ extern "C" void Chassis_Control_Task(void* argument)
         // 在读取反馈之后取时，避免新反馈的时间戳晚于检查时刻。
         const uint32_t now_ms = HAL_GetTick();
 
-        const bool command_fresh = have_command &&
-            now_ms - command.received_at_ms < CHASSIS_COMMAND_TIMEOUT_MS;
+        if (now_ms - command.received_at_ms >= CHASSIS_COMMAND_TIMEOUT_MS)
+        {
+            command_fresh = false;
+        }
 
         const auto currents = chassis.runControlCycle(command, command_fresh, now_ms);
-        const bool output_submitted = chassis.sendOutput(currents);
+        const auto output = chassis.sendOutput(currents);
 
-        chassis.updateStatus(command, command_fresh, now_ms, output_submitted);
+        chassis.updateStatus(command, command_fresh, now_ms, output);
 
 #if CHASSIS_SPEED_TUNING
         chassis.publishDebug(now_ms, currents);

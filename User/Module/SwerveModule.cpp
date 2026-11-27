@@ -25,32 +25,43 @@ const GM6020& SwerveModule::steering() const
     return steering_;
 }
 
-bool SwerveModule::onSteeringFrame(
-    const CanFrame& frame,
-    uint32_t now_ms)
+void SwerveModule::updateSteeringFeedback(const CanRxFrame& rx)
 {
-    if (!steering_.onFrame(frame))
+    if (!steering_.parseFeedbackFrame(rx.frame))
     {
-        return false;
+        return;
+    }
+
+    constexpr int32_t COUNTS_PER_TURN = 8192;
+    constexpr float RAD_PER_COUNT = 2.0f * 3.14159265358979323846f / COUNTS_PER_TURN;
+    const int32_t angle_raw = steering_.feedback().angle_raw;
+    const bool angle_valid = angle_raw < COUNTS_PER_TURN &&
+        config_.steering_zero_raw < COUNTS_PER_TURN &&
+        (config_.steering_direction == 1 || config_.steering_direction == -1);
+
+    if (angle_valid)
+    {
+        const int32_t delta = angle_raw - config_.steering_zero_raw;
+        current_angle_rad_ = wrapAngleRad(delta * RAD_PER_COUNT * config_.steering_direction);
+    }
+    else
+    {
+        current_angle_rad_ = std::numeric_limits<float>::quiet_NaN();
     }
 
     steering_received_ = true;
-    steering_last_rx_ = now_ms;
-    return true;
+    steering_last_rx_ = rx.received_at_ms;
 }
 
-bool SwerveModule::onDriveFrame(
-    const CanFrame& frame,
-    uint32_t now_ms)
+void SwerveModule::updateDriveFeedback(const CanRxFrame& rx)
 {
-    if (!drive_.onFrame(frame))
+    if (!drive_.parseFeedbackFrame(rx.frame))
     {
-        return false;
+        return;
     }
 
     drive_received_ = true;
-    drive_last_rx_ = now_ms;
-    return true;
+    drive_last_rx_ = rx.received_at_ms;
 }
 
 bool SwerveModule::isSteeringOnline(uint32_t now_ms) const
@@ -72,60 +83,34 @@ bool SwerveModule::isOnline(uint32_t now_ms) const
     return isSteeringOnline(now_ms) && isDriveOnline(now_ms);
 }
 
-void SwerveModule::setCurrents(WheelCurrent currents)
-{
-    drive_.setCurrentRaw(currents.drive);
-    steering_.setCurrentRaw(currents.steer);
-}
-
 void SwerveModule::resetControl()
 {
     drive_speed_pid_.reset();
     steering_angle_pid_.reset();
     steering_speed_pid_.reset();
 
-    target_.reset();
-    setCurrents({});
-    steering_.setVoltageRaw(0);
+    last_target_angle_rad_.reset();
 }
 
 std::optional<SwerveWheelTarget> SwerveModule::prepareTarget(
     SwerveWheelTarget raw_target, uint32_t now_ms)
 {
-    // 这里只检查参数范围，不代表已经完成实物标定。
-    const bool calibration_valid =
-        config_.steering_zero_raw < 8192 &&
-        (config_.steering_direction == 1 ||
-         config_.steering_direction == -1);
-
-    if (!isSteeringOnline(now_ms) || !calibration_valid)
+    if (!isSteeringOnline(now_ms) || !std::isfinite(current_angle_rad_))
     {
-        target_.reset();
+        last_target_angle_rad_.reset();
         return std::nullopt;
     }
 
-    constexpr float RAD_PER_COUNT =
-        2.0f * 3.14159265358979323846f / 8192.0f;
-
-    // 先转成有符号整数，再计算编码器与零位的差。
-    const int32_t delta =
-        static_cast<int32_t>(steering_.feedback().angle_raw) -
-        static_cast<int32_t>(config_.steering_zero_raw);
-
-    current_angle_rad_ = wrapAngleRad(
-        static_cast<float>(config_.steering_direction) *
-        static_cast<float>(delta) * RAD_PER_COUNT
-    );
-
     // 首次使能或反馈恢复后，从实际舵角开始保持。
-    const float hold_angle_rad = target_ ? target_->angle_rad : current_angle_rad_;
-    target_ = optimizeSwerveTarget(
+    const float hold_angle_rad = last_target_angle_rad_.value_or(current_angle_rad_);
+    const auto optimized_target = optimizeSwerveTarget(
         raw_target,
         current_angle_rad_,
         hold_angle_rad,
         chassis_config::WHEEL_STOP_SPEED_MPS
     );
-    return target_;
+    last_target_angle_rad_ = optimized_target.angle_rad;
+    return optimized_target;
 }
 
 int16_t SwerveModule::updateDriveControl(
@@ -140,14 +125,18 @@ int16_t SwerveModule::updateDriveControl(
             chassis_config::WHEEL_RADIUS_M))
         : 0.0f;
 
-    if (!target || !isSteeringOnline(now_ms) || MPS_TO_MOTOR_RPM <= 0.0f ||
+    if (!target || !isSteeringOnline(now_ms) || !std::isfinite(current_angle_rad_) ||
+        !std::isfinite(target->angle_rad) || MPS_TO_MOTOR_RPM <= 0.0f ||
         (config_.drive_direction != 1 && config_.drive_direction != -1))
     {
         drive_speed_pid_.reset();
         return 0;
     }
 
-    const float target_rpm = target->speed_mps * MPS_TO_MOTOR_RPM *
+    const float angle_error_rad = wrapAngleRad(target->angle_rad - current_angle_rad_);
+    const float alignment = std::clamp(std::cos(angle_error_rad), 0.0f, 1.0f);
+    const float drive_speed_mps = target->speed_mps * alignment;
+    const float target_rpm = drive_speed_mps * MPS_TO_MOTOR_RPM *
                              static_cast<float>(config_.drive_direction);
     return updateDriveSpeedControl(target_rpm, dt_s, now_ms);
 }
@@ -185,18 +174,6 @@ float SwerveModule::steeringAngleLoop(
     );
 }
 
-float SwerveModule::steeringSpeedLoop(
-    float target_rpm,
-    float feedback_rpm,
-    float dt_s)
-{
-    return steering_speed_pid_.update(
-        target_rpm,
-        feedback_rpm,
-        dt_s
-    );
-}
-
 int16_t SwerveModule::updateSteeringSpeedControl(
     float target_rpm,
     float dt_s,
@@ -212,11 +189,8 @@ int16_t SwerveModule::updateSteeringSpeedControl(
         return 0;
     }
 
-    const float current_raw = steeringSpeedLoop(
-        target_rpm,
-        static_cast<float>(steering_.feedback().speed_rpm),
-        dt_s
-    );
+    const float feedback_rpm = static_cast<float>(steering_.feedback().speed_rpm);
+    const float current_raw = steering_speed_pid_.update(target_rpm, feedback_rpm, dt_s);
 
     // 最终输出限制在电机类支持的电流指令范围内。
     // PID 自身的输出限幅仍然保留。
@@ -272,18 +246,16 @@ bool SwerveModule::bindFeedbackMailboxes(
         return false;
     }
 
-    if (config_.steering_id < 1 || config_.steering_id > 7 ||
-        config_.drive_id < 1 || config_.drive_id > 8)
+    if (!steering_.hasValidId() || !drive_.hasValidId())
     {
         return false;
     }
 
-    // 与当前两种电机的反馈 ID 规则一致。
     CanRxSlot* steering_rx =
-        steering_bus.mailbox(0x204u + config_.steering_id);
+        steering_bus.mailbox(steering_.feedbackId());
 
     CanRxSlot* drive_rx =
-        drive_bus.mailbox(0x200u + config_.drive_id);
+        drive_bus.mailbox(drive_.feedbackId());
 
     if (steering_rx == nullptr || drive_rx == nullptr)
     {
@@ -307,7 +279,7 @@ void SwerveModule::updateFeedback()
              steering_mailbox_->dequeue(rx);
              ++i)
         {
-            onSteeringFrame(rx.frame, rx.received_at_ms);
+            updateSteeringFeedback(rx);
         }
     }
 
@@ -318,7 +290,7 @@ void SwerveModule::updateFeedback()
              drive_mailbox_->dequeue(rx);
              ++i)
         {
-            onDriveFrame(rx.frame, rx.received_at_ms);
+            updateDriveFeedback(rx);
         }
     }
 }

@@ -20,7 +20,7 @@ enum class ChassisMode : uint8_t
 // VOFA 调试参数不使用这个时限。
 inline constexpr uint32_t CHASSIS_COMMAND_TIMEOUT_MS = 100;
 
-// 通信侧发布请求；底盘任务保留最近一条，供每个控制周期读取。
+// 通信侧按有效遥控帧发布；底盘任务取走新请求，并保留最后一条。
 struct ChassisCommand
 {
     ChassisMode mode = ChassisMode::NoForce;

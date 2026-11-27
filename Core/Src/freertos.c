@@ -150,22 +150,17 @@ void configureTimerForRunTimeStats(void);
 unsigned long getRunTimeCounterValue(void);
 
 /* USER CODE BEGIN 1 */
-/* Functions needed when configGENERATE_RUN_TIME_STATS is on */
+/* RTOS statistics are relative to scheduler startup. */
+static uint32_t runtime_stats_start_tick;
 __weak void configureTimerForRunTimeStats(void)
 {
-    /* 从 0 开始计数，并启动 TIM2；不使能定时器中断。 */
-    __HAL_TIM_SET_COUNTER(&htim2, 0);
-
-    if (HAL_TIM_Base_Start(&htim2) != HAL_OK)
-    {
-        Error_Handler();
-    }
+    runtime_stats_start_tick = __HAL_TIM_GET_COUNTER(&htim2);
 }
 
 __weak unsigned long getRunTimeCounterValue(void)
 {
     /* FreeRTOS 在任务切换等场景读取这个值。 */
-    return (unsigned long)__HAL_TIM_GET_COUNTER(&htim2);
+    return (uint32_t)(__HAL_TIM_GET_COUNTER(&htim2) - runtime_stats_start_tick);
 }
 /* USER CODE END 1 */
 

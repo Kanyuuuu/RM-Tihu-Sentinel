@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 #include "User/Algorithm/swerve_kinematics.hpp"
@@ -59,11 +60,8 @@ public:
         uint32_t now_ms
     );
 
-    // 复位闭环状态、目标和电机输出给定。
+    // 复位闭环状态和上一次目标。
     void resetControl();
-
-    // CAN 组帧前写入这一拍的给定。
-    void setCurrents(WheelCurrent currents);
 
     // 配置与状态查询。
     const WheelPosition& position() const;
@@ -83,21 +81,14 @@ public:
     const PID& driveSpeedPid() const;
 
 private:
-    // 内部反馈处理：解析成功后更新接收标志和时间戳。
-    bool onSteeringFrame(const CanFrame& frame, uint32_t now_ms);
-    bool onDriveFrame(const CanFrame& frame, uint32_t now_ms);
+    // 由底盘任务消费邮箱后调用，沿用接收中断记录的时间戳。
+    void updateSteeringFeedback(const CanRxFrame& rx);
+    void updateDriveFeedback(const CanRxFrame& rx);
 
     // 舵轮坐标：输入角度 rad，输出角速度 rad/s。
     float steeringAngleLoop(
         float target_angle_rad,
         float feedback_angle_rad,
-        float dt_s
-    );
-
-    // 电机坐标：输入转速 RPM，输出电流给定 raw。
-    float steeringSpeedLoop(
-        float target_rpm,
-        float feedback_rpm,
         float dt_s
     );
 
@@ -121,8 +112,8 @@ private:
     PID steering_angle_pid_{2.0f, 0.0f, 0.0f, 1.0f};
 
     // 反馈状态：控制使用的舵向，以及电机反馈接收情况。
-    // current_angle_rad_ 已经过安装零位和方向修正。
-    float current_angle_rad_ = 0.0f;
+    // 最近有效舵向帧换算的角度；还没有可用角度时为 NaN。时效另查 isSteeringOnline()。
+    float current_angle_rad_ = std::numeric_limits<float>::quiet_NaN();
 
     bool steering_received_ = false;
     uint32_t steering_last_rx_ = 0;
@@ -130,6 +121,6 @@ private:
     bool drive_received_ = false;
     uint32_t drive_last_rx_ = 0;
 
-    // 保存上一次有效目标供停车保持；失能或舵向反馈无效时清空。
-    std::optional<SwerveWheelTarget> target_;
+    // 停车保持上次目标舵角；失能或舵向反馈无效时清空。
+    std::optional<float> last_target_angle_rad_;
 };

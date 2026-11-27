@@ -16,7 +16,7 @@ struct ShooterCommand
     bool enabled = false;
 };
 
-// 仅在任务中调用。邮箱尚未初始化时返回 false。
-bool peekChassisCommand(ChassisCommand& command);
+// 底盘任务独占消费。没有新命令时返回 false，保留上次读到的内容。
+bool takeChassisCommand(ChassisCommand& command);
 bool peekGimbalCommand(GimbalCommand& command);
 bool peekShooterCommand(ShooterCommand& command);

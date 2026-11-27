@@ -1,11 +1,6 @@
 #include "GM6020.hpp"
 
-void GM6020::setVoltageRaw(int16_t voltage)
-{
-    if (voltage > 25000) voltage = 25000;
-    if (voltage < -25000) voltage = -25000;
-    target_voltage_ = voltage;
-}
+#include <algorithm>
 
 uint32_t GM6020::commandId(ControlMode mode) const
 {
@@ -24,32 +19,28 @@ CanFrame GM6020::newFrame(ControlMode mode) const
     return CanFrame{commandId(mode), 8};
 }
 
-bool GM6020::writeCommandTo(CanFrame& frame) const
+bool GM6020::writeCurrentTo(CanFrame& frame, int16_t current_raw) const
 {
-    if (id_ < 1 || id_ > 7 ||
-        frame.is_extended || frame.dlc != 8)
-    {
-        return false;
-    }
+    return writeValueTo(frame, ControlMode::Current,
+                        std::clamp<int16_t>(current_raw, -16384, 16384));
+}
 
-    int16_t output = 0;
+bool GM6020::writeVoltageTo(CanFrame& frame, int16_t voltage_raw) const
+{
+    return writeValueTo(frame, ControlMode::Voltage,
+                        std::clamp<int16_t>(voltage_raw, -25000, 25000));
+}
 
-    if (frame.id == commandId(ControlMode::Current))
+bool GM6020::writeValueTo(CanFrame& frame, ControlMode mode, int16_t value_raw) const
+{
+    if (!hasValidId() || frame.is_extended ||
+        frame.dlc != 8 || frame.id != commandId(mode))
     {
-        output = target_current_;
-    }
-    else if (frame.id == commandId(ControlMode::Voltage))
-    {
-        output = target_voltage_;
-    }
-    else
-    {
-        // 帧不属于本电机的控制组，保持原帧不变。
         return false;
     }
 
     const uint8_t offset = ((id_ - 1) % 4) * 2;
-    const uint16_t value = static_cast<uint16_t>(output);
+    const uint16_t value = static_cast<uint16_t>(value_raw);
 
     // 只修改本电机的两个字节。
     frame.data[offset] =
@@ -61,14 +52,14 @@ bool GM6020::writeCommandTo(CanFrame& frame) const
     return true;
 }
 
-bool GM6020::onFrame(const CanFrame& frame)
+bool GM6020::parseFeedbackFrame(const CanFrame& frame)
 {
-    if (id_ < 1 || id_ > 7) {
+    if (!hasValidId()) {
         return false;
     }
 
     if (frame.is_extended ||
-        frame.id != 0x204u + id_ ||
+        frame.id != feedbackId() ||
         frame.dlc != 8) {
         return false;
     }
