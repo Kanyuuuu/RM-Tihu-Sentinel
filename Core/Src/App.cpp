@@ -119,7 +119,7 @@ extern "C" void StartVofaTask(void* argument)
 
         if (vofa.takeCommand("test.value", value))
         {
-            vofa.set(24, value);
+            vofa.set(0, value);
         }
 
         // 尝试发送最新显示数据。

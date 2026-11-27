@@ -47,13 +47,13 @@ extern "C" void IMU_Task(void* argument)
 
         const IMU::Data imu_data = imu_module.snapshot();
 
-        // 保留必要的调试显示，角度单位为度。
-        vofa.set(0, imu_data.temperature_c);
-        vofa.set(1, TARGET_TEMP_C);
-        vofa.set(3, imu_data.roll * RAD_TO_DEG);
-        vofa.set(4, imu_data.pitch * RAD_TO_DEG);
-        vofa.set(5, imu_data.yaw * RAD_TO_DEG);
-        vofa.set(8, imu_data.attitude_valid ? 1.0f : 0.0f);
+        // // 保留必要的调试显示，角度单位为度。
+        // vofa.set(0, imu_data.temperature_c);
+        // vofa.set(1, TARGET_TEMP_C);
+        // vofa.set(3, imu_data.roll * RAD_TO_DEG);
+        // vofa.set(4, imu_data.pitch * RAD_TO_DEG);
+        // vofa.set(5, imu_data.yaw * RAD_TO_DEG);
+        // vofa.set(8, imu_data.attitude_valid ? 1.0f : 0.0f);
 
         wake_tick += pdMS_TO_TICKS(5);
         osDelayUntil(wake_tick);
