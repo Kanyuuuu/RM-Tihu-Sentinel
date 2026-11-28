@@ -30,6 +30,13 @@
             "inherits": "Release"
         },
         {
+            "name": "DriveAngle",
+            "inherits": "Debug",
+            "cacheVariables": {
+                "CHASSIS_MODE": "DRIVE_ANGLE"
+            }
+        },
+        {
             "name": "DriveSpeed",
             "inherits": "Debug",
             "cacheVariables": {
@@ -56,6 +63,10 @@
         {
             "name": "ChassisNormal",
             "configurePreset": "ChassisNormal"
+        },
+        {
+            "name": "DriveAngle",
+            "configurePreset": "DriveAngle"
         },
         {
             "name": "DriveSpeed",

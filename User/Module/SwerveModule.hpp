@@ -69,6 +69,7 @@ public:
     // 在线表示收到过有效反馈，且最后一帧尚未超时。
     bool isSteeringOnline(uint32_t now_ms) const;
     bool isDriveOnline(uint32_t now_ms) const;
+    uint32_t driveLastFeedbackMs() const { return drive_last_rx_; }
     bool isOnline(uint32_t now_ms) const;
 
     // 只读访问电机：查询反馈、创建控制帧和填写控制帧。

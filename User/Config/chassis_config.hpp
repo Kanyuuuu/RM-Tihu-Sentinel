@@ -106,8 +106,11 @@ inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
 
 namespace tuning
 {
+// 3508 输出轴角度 deg → 输出轴 RPM。
+inline constexpr PidDefaults DRIVE_ANGLE{16.0f, 0.0f, 0.45f, 300.0f};
 inline constexpr unsigned MODULE_INDEX = 0;  // 0 左前、1 右前、2 右后、3 左后
 inline constexpr float MAX_ROTOR_RPM = 2500.0f;
+inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
 }
 
 namespace remote

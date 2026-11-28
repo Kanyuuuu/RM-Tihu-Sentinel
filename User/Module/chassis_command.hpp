@@ -38,5 +38,7 @@ struct ChassisCommand
 
 #if CHASSIS_SPEED_TUNING
     float debug_speed_stick = 0.0f;  // 右杆纵轴，范围 [-1, 1]。
+#elif CHASSIS_ANGLE_TUNING
+    float debug_clock_deg = 0.0f;    // 左杆钟面方向，单位为度。
 #endif
 };

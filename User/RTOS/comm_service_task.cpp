@@ -8,6 +8,9 @@
 #include "User/Device/DR16.hpp"
 #include "User/Config/chassis_build.hpp"
 #include "User/Config/chassis_config.hpp"
+#if CHASSIS_ANGLE_TUNING
+#include "User/Debug/clock_input.hpp"
+#endif
 
 #include <atomic>
 
@@ -111,6 +114,9 @@ extern "C" void Comm_Service_Task(void* argument)
             {
 #if CHASSIS_SPEED_TUNING
                 chassis_command.debug_speed_stick = rc.right_y;
+#elif CHASSIS_ANGLE_TUNING
+                chassis_command.debug_clock_deg =
+                    clock_input::clockHeadingDeg(rc.left_x, rc.left_y);
 #endif
                 chassis_command.enabled = true;
                 chassis_command.mode = ChassisMode::Independent;

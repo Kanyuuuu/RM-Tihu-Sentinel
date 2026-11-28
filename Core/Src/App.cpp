@@ -19,6 +19,8 @@
 #endif
 #if CHASSIS_SPEED_TUNING
 #include "User/Debug/motor_speed_debug.hpp"
+#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
+#include "User/Debug/drive_angle_debug.hpp"
 #endif
 
 namespace
@@ -79,6 +81,8 @@ void setup()
 #endif
 #if CHASSIS_SPEED_TUNING
     motor_speed_debug::registerCommands();
+#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
+    drive_angle_debug::registerCommands();
 #endif
 
     HAL_TIM_Base_Start(&htim10);

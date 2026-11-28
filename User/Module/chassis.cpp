@@ -15,6 +15,8 @@ static_assert(
     "Invalid debug module"
 );
 
+#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
+#include "User/Debug/drive_angle_debug.hpp"
 #endif
 
 namespace
@@ -190,6 +192,19 @@ Chassis::Currents Chassis::runControlCycle(
 #elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED || \
       CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_SPEED
     return runMotorSpeedTest(command, command_fresh, now_ms);
+
+#elif CHASSIS_ANGLE_TUNING
+    constexpr auto i = chassis_config::tuning::MODULE_INDEX;
+    static_assert(i < 4);
+
+    const bool permitted = command_fresh && command.enabled &&
+                           command.mode == ChassisMode::Independent;
+    Currents currents{};
+    const auto result = drive_angle_debug::update(
+        modules_[i], permitted, command.debug_clock_deg, controlDt(), now_ms);
+    currents[i].drive = result.current;
+    mode_ = result.active ? ChassisMode::Independent : ChassisMode::NoForce;
+    return currents;
 
 #else
 #error "Unhandled chassis control mode"

@@ -86,7 +86,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 )
 
 set(CHASSIS_MODE NORMAL CACHE STRING "Chassis control mode")
-set(chassis_modes NORMAL DRIVE_SPEED STEERING_SPEED)
+set(chassis_modes NORMAL DRIVE_SPEED STEERING_SPEED DRIVE_ANGLE)
 set_property(CACHE CHASSIS_MODE PROPERTY STRINGS ${chassis_modes})
 if(NOT CHASSIS_MODE IN_LIST chassis_modes)
     message(FATAL_ERROR "Unsupported CHASSIS_MODE: ${CHASSIS_MODE}")
@@ -99,7 +99,9 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
 if(NOT CHASSIS_MODE STREQUAL "NORMAL")
     target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/tuning_input.cpp)
 endif()
-if(CHASSIS_MODE STREQUAL "DRIVE_SPEED" OR CHASSIS_MODE STREQUAL "STEERING_SPEED")
+if(CHASSIS_MODE STREQUAL "DRIVE_ANGLE")
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/drive_angle_debug.cpp)
+elseif(CHASSIS_MODE STREQUAL "DRIVE_SPEED" OR CHASSIS_MODE STREQUAL "STEERING_SPEED")
     target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/motor_speed_debug.cpp)
 endif()
 
