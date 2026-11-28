@@ -49,6 +49,13 @@
             "cacheVariables": {
                 "CHASSIS_MODE": "STEERING_SPEED"
             }
+        },
+        {
+            "name": "SteerAngle",
+            "inherits": "Debug",
+            "cacheVariables": {
+                "CHASSIS_MODE": "STEERING_ANGLE"
+            }
         }
     ],
     "buildPresets": [
@@ -75,6 +82,10 @@
         {
             "name": "SteerSpeed",
             "configurePreset": "SteerSpeed"
+        },
+        {
+            "name": "SteerAngle",
+            "configurePreset": "SteerAngle"
         }
     ]
 }

@@ -17,6 +17,8 @@ static_assert(
 
 #elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
 #include "User/Debug/drive_angle_debug.hpp"
+#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_ANGLE
+#include "User/Debug/steering_angle_debug.hpp"
 #endif
 
 namespace
@@ -200,9 +202,15 @@ Chassis::Currents Chassis::runControlCycle(
     const bool permitted = command_fresh && command.enabled &&
                            command.mode == ChassisMode::Independent;
     Currents currents{};
+#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_ANGLE
+    const auto result = steering_angle_debug::update(
+        modules_[i], permitted, command.debug_clock_deg, controlDt(), now_ms);
+    currents[i].steer = result.current;
+#else
     const auto result = drive_angle_debug::update(
         modules_[i], permitted, command.debug_clock_deg, controlDt(), now_ms);
     currents[i].drive = result.current;
+#endif
     mode_ = result.active ? ChassisMode::Independent : ChassisMode::NoForce;
     return currents;
 

@@ -294,13 +294,13 @@ void SwerveModule::updateFeedback()
     }
 }
 
-static bool setSpeedGains(
+static bool setPidGains(
     PID& pid,
     float kp,
     float ki,
     float kd)
 {
-    // 速度环只接受有限的非负增益。
+    // 只接受有限的非负增益。
     if (!std::isfinite(kp) ||
         !std::isfinite(ki) ||
         !std::isfinite(kd) ||
@@ -329,14 +329,19 @@ static bool setSpeedGains(
     return true;
 }
 
+bool SwerveModule::setSteeringAngleGains(float kp, float ki, float kd)
+{
+    return setPidGains(steering_angle_pid_, kp, ki, kd);
+}
+
 bool SwerveModule::setSteeringSpeedGains(float kp, float ki, float kd)
 {
-    return setSpeedGains(steering_speed_pid_, kp, ki, kd);
+    return setPidGains(steering_speed_pid_, kp, ki, kd);
 }
 
 bool SwerveModule::setDriveSpeedGains(float kp, float ki, float kd)
 {
-    return setSpeedGains(drive_speed_pid_, kp, ki, kd);
+    return setPidGains(drive_speed_pid_, kp, ki, kd);
 }
 
 const PID& SwerveModule::driveSpeedPid() const
