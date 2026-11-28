@@ -9,16 +9,15 @@ namespace motor_speed_debug
 // setup() 注册本次构建使用的命令。
 void registerCommands();
 
-// 只由底盘任务调用。
-// 结合遥控器许可，返回最终调试使能。
-// 遥控器许可撤销时清除运行请求。
-bool readEnabled(bool remote_allowed);
+struct SpeedRequest
+{
+    bool enabled;
+    float rpm;
+};
 
-// 只由底盘任务调用。
-// 只使用配置里选定的来源，返回有符号转子 RPM。
-float readTargetRpm(bool enabled, float stick);
+// 同一控制周期内选源、清除过期请求、得到实际速度给定。
+SpeedRequest readTarget(bool permitted, float stick);
 
-// 只由底盘任务调用。
 // 消费速度环参数命令，通过模块接口提交修改。
 void updateSpeedGains(SwerveModule& module);
 

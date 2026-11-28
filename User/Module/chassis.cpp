@@ -202,13 +202,14 @@ Chassis::Currents Chassis::runMotorSpeedTest(
 {
     const bool remote_allowed = command_fresh && command.enabled &&
                                 command.mode == ChassisMode::Independent;
-    const bool debug_enabled = motor_speed_debug::readEnabled(remote_allowed);
-    mode_ = debug_enabled ? ChassisMode::Independent : ChassisMode::NoForce;
-
     constexpr auto i = chassis_config::tuning::MODULE_INDEX;
     auto& wheel = modules_[i];
+    const bool online = CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED
+        ? wheel.isDriveOnline(now_ms) : wheel.isSteeringOnline(now_ms);
+    const auto request = motor_speed_debug::readTarget(remote_allowed && online, command.debug_speed_stick);
+    mode_ = request.enabled ? ChassisMode::Independent : ChassisMode::NoForce;
+    debug_target_rpm_ = request.rpm;
     motor_speed_debug::updateSpeedGains(wheel);
-    debug_target_rpm_ = motor_speed_debug::readTargetRpm(debug_enabled, command.debug_speed_stick);
 
     if (mode_ == ChassisMode::NoForce)
     {

@@ -1,4 +1,5 @@
 #include "motor_speed_debug.hpp"
+#include "tuning_input.hpp"
 
 #include "User/Config/chassis_build.hpp"
 #include "User/Config/chassis_config.hpp"
@@ -36,64 +37,44 @@ namespace motor_speed_debug
 
 void registerCommands()
 {
-    const char* const common[] = {names.kp, names.ki, names.kd};
-    for (const char* name : common)
+    const char* const commands[] = {names.kp, names.ki, names.kd, names.rpm, "enable"};
+    for (const char* name : commands)
     {
         const auto id = vofa.registerCommand(name);
         configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
     }
-    if constexpr (CHASSIS_DEBUG_RPM_FROM_VOFA)
-    {
-        const auto enable_id = vofa.registerCommand("enable");
-        configASSERT(enable_id != Vofa<Channelnum>::INVALID_COMMAND);
-        const auto id = vofa.registerCommand(names.rpm);
-        configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
-    }
 }
 
-bool readEnabled(bool remote_allowed)
-{
-    if constexpr (!CHASSIS_DEBUG_RPM_FROM_VOFA)
-    {
-        return remote_allowed;
-    }
-
-    static bool run_requested = false;
-
-    float value = 0.0f;
-    const bool has_enable_command =
-        vofa.takeCommand("enable", value);
-
-    // 消费命令后再检查许可，避免命令留待恢复后执行。
-    if (!remote_allowed)
-    {
-        run_requested = false;
-        return false;
-    }
-
-    if (has_enable_command)
-    {
-        run_requested = value >= 0.01f;
-    }
-
-    return run_requested;
-}
-
-float readTargetRpm(bool enabled, float stick)
+SpeedRequest readTarget(bool permitted, float stick)
 {
     constexpr float limit = chassis_config::tuning::MAX_ROTOR_RPM;
-    if constexpr (CHASSIS_DEBUG_RPM_FROM_VOFA)
+    const float stick_rpm = std::isfinite(stick) ? std::clamp(stick, -1.0f, 1.0f) * limit : 0.0f;
+    const auto input = tuning_input::read(names.rpm, stick_rpm);
+    float enable_value;
+    const bool has_enable = vofa.takeCommand("enable", enable_value);
+
+    static bool vofa_enabled = false;
+    static float held_rpm = 0.0f;
+    if (!permitted || input.changed)
     {
-        static float held_rpm = 0.0f;
-        float value;
-        const bool received = vofa.takeCommand(names.rpm, value);
-        if (!enabled) held_rpm = 0.0f;
-        else if (received && std::isfinite(value))
-            held_rpm = std::clamp(value, -limit, limit);
-        return held_rpm;
+        vofa_enabled = false;
+        held_rpm = 0.0f;
     }
-    return enabled && std::isfinite(stick)
-        ? std::clamp(stick, -1.0f, 1.0f) * limit : 0.0f;
+    if (!permitted)
+        return {};
+    if (input.source == tuning_input::Source::Remote)
+        return {true, stick_rpm};
+
+    if (has_enable && !input.changed)
+        vofa_enabled = enable_value >= 0.01f;
+    if (!vofa_enabled)
+    {
+        held_rpm = 0.0f;
+        return {};
+    }
+    if (input.target)
+        held_rpm = std::clamp(*input.target, -limit, limit);
+    return {true, held_rpm};
 }
 
 void updateSpeedGains(SwerveModule& module)

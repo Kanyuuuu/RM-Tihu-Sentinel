@@ -14,6 +14,9 @@
 #include "User/RTOS/imu_task.hpp"
 
 #include "User/Config/chassis_build.hpp"
+#if CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL
+#include "User/Debug/tuning_input.hpp"
+#endif
 #if CHASSIS_SPEED_TUNING
 #include "User/Debug/motor_speed_debug.hpp"
 #endif
@@ -71,6 +74,9 @@ void setup()
     const auto test_command = vofa.registerCommand("test.value");
     configASSERT(test_command != Vofa<Channelnum>::INVALID_COMMAND);
 
+#if CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL
+    tuning_input::registerCommand();
+#endif
 #if CHASSIS_SPEED_TUNING
     motor_speed_debug::registerCommands();
 #endif

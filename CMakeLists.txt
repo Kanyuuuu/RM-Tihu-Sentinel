@@ -96,6 +96,9 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     CHASSIS_CONTROL_MODE=CHASSIS_MODE_${CHASSIS_MODE}
 )
 
+if(NOT CHASSIS_MODE STREQUAL "NORMAL")
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/tuning_input.cpp)
+endif()
 if(CHASSIS_MODE STREQUAL "DRIVE_SPEED" OR CHASSIS_MODE STREQUAL "STEERING_SPEED")
     target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/motor_speed_debug.cpp)
 endif()
