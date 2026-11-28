@@ -6,8 +6,9 @@
             "hidden": true,
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
-		    "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake",
+            "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake",
             "cacheVariables": {
+                "CHASSIS_MODE": "NORMAL"
             }
         },
         {
@@ -23,6 +24,24 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
+        },
+        {
+            "name": "ChassisNormal",
+            "inherits": "Release"
+        },
+        {
+            "name": "DriveSpeed",
+            "inherits": "Debug",
+            "cacheVariables": {
+                "CHASSIS_MODE": "DRIVE_SPEED"
+            }
+        },
+        {
+            "name": "SteerSpeed",
+            "inherits": "Debug",
+            "cacheVariables": {
+                "CHASSIS_MODE": "STEERING_SPEED"
+            }
         }
     ],
     "buildPresets": [
@@ -33,6 +52,18 @@
         {
             "name": "Release",
             "configurePreset": "Release"
+        },
+        {
+            "name": "ChassisNormal",
+            "configurePreset": "ChassisNormal"
+        },
+        {
+            "name": "DriveSpeed",
+            "configurePreset": "DriveSpeed"
+        },
+        {
+            "name": "SteerSpeed",
+            "configurePreset": "SteerSpeed"
         }
     ]
 }

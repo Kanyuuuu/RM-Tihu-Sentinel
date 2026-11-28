@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "User/Algorithm/swerve_kinematics.hpp"
+#include "User/Config/chassis_build.hpp"
 
 // 通信侧、任务和底盘共同使用的模式定义。
 enum class ChassisMode : uint8_t
@@ -15,10 +16,6 @@ enum class ChassisMode : uint8_t
     FollowGimbal,       // 预留：底盘跟随云台
     AutoCalibrate       // 预留：底盘与云台朝向对齐
 };
-
-// 当前遥控器底盘请求的有效期。
-// VOFA 调试参数不使用这个时限。
-inline constexpr uint32_t CHASSIS_COMMAND_TIMEOUT_MS = 100;
 
 // 通信侧按有效遥控帧发布；底盘任务取走新请求，并保留最后一条。
 struct ChassisCommand
@@ -39,6 +36,7 @@ struct ChassisCommand
     // 外部运行请求；是否实际执行由底盘决定。
     bool enabled = false;
 
-    // 与本帧遥控许可和接收时间一起发布，范围 [-1, 1]。
-    float debug_speed_stick = 0.0f;
+#if CHASSIS_SPEED_TUNING
+    float debug_speed_stick = 0.0f;  // 右杆纵轴，范围 [-1, 1]。
+#endif
 };

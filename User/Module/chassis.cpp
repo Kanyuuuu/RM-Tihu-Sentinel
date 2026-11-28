@@ -11,7 +11,7 @@
 #include "User/Debug/motor_speed_debug.hpp"
 
 static_assert(
-    chassis_config::SPEED_DEBUG_MODULE < 4,
+    chassis_config::tuning::MODULE_INDEX < 4,
     "Invalid debug module"
 );
 
@@ -19,7 +19,7 @@ static_assert(
 
 namespace
 {
-using namespace chassis_config;
+using namespace chassis_config::modules;
 
 constexpr bool supportedMotorAddresses()
 {
@@ -83,8 +83,8 @@ void Chassis::init()
     for (auto& module : modules_)
     {
         if (!module.bindFeedbackMailboxes(
-                chassisBus(chassis_config::STEERING_BUS),
-                chassisBus(chassis_config::DRIVE_BUS)))
+                chassisBus(chassis_config::modules::STEERING_BUS),
+                chassisBus(chassis_config::modules::DRIVE_BUS)))
         {
             // 电机配置与 mailbox 配置不匹配。
             Error_Handler();
@@ -142,7 +142,7 @@ void Chassis::resetControl()
     }
 }
 
-#if !CHASSIS_SPEED_TUNING
+#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
 static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh)
 {
     const bool allowed = command_fresh && command.enabled;
@@ -184,10 +184,15 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
 Chassis::Currents Chassis::runControlCycle(
     const ChassisCommand& command, bool command_fresh, uint32_t now_ms)
 {
-#if CHASSIS_SPEED_TUNING
-    return runMotorSpeedTest(command, command_fresh, now_ms);
-#else
+#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
     return runChassisControl(command, command_fresh, now_ms);
+
+#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED || \
+      CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_SPEED
+    return runMotorSpeedTest(command, command_fresh, now_ms);
+
+#else
+#error "Unhandled chassis control mode"
 #endif
 }
 
@@ -200,7 +205,7 @@ Chassis::Currents Chassis::runMotorSpeedTest(
     const bool debug_enabled = motor_speed_debug::readEnabled(remote_allowed);
     mode_ = debug_enabled ? ChassisMode::Independent : ChassisMode::NoForce;
 
-    constexpr auto i = chassis_config::SPEED_DEBUG_MODULE;
+    constexpr auto i = chassis_config::tuning::MODULE_INDEX;
     auto& wheel = modules_[i];
     motor_speed_debug::updateSpeedGains(wheel);
     debug_target_rpm_ = motor_speed_debug::readTargetRpm(debug_enabled, command.debug_speed_stick);
@@ -223,7 +228,7 @@ Chassis::Currents Chassis::runMotorSpeedTest(
     }
     return currents;
 }
-#else
+#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
 Chassis::Currents Chassis::runChassisControl(
     const ChassisCommand& command, bool command_fresh, uint32_t now_ms)
 {
@@ -300,8 +305,8 @@ ChassisOutputResult Chassis::sendOutput(const Currents& currents)
     }
 
     // 两次发送分别执行，不能用短路表达式跳过第二次。
-    output.drive_submitted = chassisBus(chassis_config::DRIVE_BUS).sendFrame(drive_frame);
-    output.steering_submitted = chassisBus(chassis_config::STEERING_BUS).sendFrame(steering_frame);
+    output.drive_submitted = chassisBus(chassis_config::modules::DRIVE_BUS).sendFrame(drive_frame);
+    output.steering_submitted = chassisBus(chassis_config::modules::STEERING_BUS).sendFrame(steering_frame);
 
     if (!output.drive_submitted)
         ++drive_submit_failures_;
@@ -316,9 +321,9 @@ ChassisOutputResult Chassis::sendOutput(const Currents& currents)
 void Chassis::publishDebug(uint32_t now_ms, const Currents& currents) const
 {
     const auto& tested =
-        modules_[chassis_config::SPEED_DEBUG_MODULE];
+        modules_[chassis_config::tuning::MODULE_INDEX];
 
-    const auto& output = currents[chassis_config::SPEED_DEBUG_MODULE];
+    const auto& output = currents[chassis_config::tuning::MODULE_INDEX];
     const int16_t command_raw = CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED
         ? output.drive : output.steer;
     motor_speed_debug::publish(

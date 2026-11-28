@@ -104,12 +104,12 @@ private:
     CanRxSlot* drive_mailbox_ = nullptr;
 
     // 拥有的控制器：驱动速度环、转向速度环、转向角度环。
-    PID drive_speed_pid_{5.0f, 20.0f, 0.0f, 5000.0f};
-    PID steering_speed_pid_{12.0f, 30.0f, 0.0f, 5000.0f};
+    PID drive_speed_pid_{chassis_config::control::DRIVE_SPEED};
+    PID steering_speed_pid_{chassis_config::control::STEERING_SPEED};
 
     // 角度外环输出单位为 rad/s，初始限幅 ±1 rad/s。
     // 参数尚待实测。
-    PID steering_angle_pid_{2.0f, 0.0f, 0.0f, 1.0f};
+    PID steering_angle_pid_{chassis_config::control::STEERING_ANGLE};
 
     // 反馈状态：控制使用的舵向，以及电机反馈接收情况。
     // 最近有效舵向帧换算的角度；还没有可用角度时为 NaN。时效另查 isSteeringOnline()。

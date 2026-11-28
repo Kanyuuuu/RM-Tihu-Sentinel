@@ -1,0 +1,21 @@
+#pragma once
+
+#define CHASSIS_MODE_NORMAL          0
+#define CHASSIS_MODE_STEERING_SPEED  1
+#define CHASSIS_MODE_DRIVE_SPEED     2
+
+#if !defined(CHASSIS_CONTROL_MODE)
+#error "Select CHASSIS_MODE in CMake"
+#endif
+
+#define CHASSIS_SPEED_TUNING \
+    (CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_SPEED || \
+     CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED)
+
+// 编译时选择给速来源：0 遥控器，1 VOFA。
+#ifndef CHASSIS_DEBUG_RPM_FROM_VOFA
+#define CHASSIS_DEBUG_RPM_FROM_VOFA 0
+#endif
+#if CHASSIS_DEBUG_RPM_FROM_VOFA != 0 && CHASSIS_DEBUG_RPM_FROM_VOFA != 1
+#error "Unsupported debug speed source"
+#endif

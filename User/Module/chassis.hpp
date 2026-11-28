@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 
+#include "User/Config/chassis_build.hpp"
 #include "User/Config/chassis_config.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
@@ -80,7 +81,7 @@ public:
 private:
 #if CHASSIS_SPEED_TUNING
     Currents runMotorSpeedTest(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
-#else
+#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
     Currents runChassisControl(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
 #endif
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
@@ -94,10 +95,10 @@ private:
     // 拥有的对象：四个舵轮模块。
     // 顺序固定为左前、右前、右后、左后。
     SwerveModule modules_[4] = {
-        SwerveModule{chassis_config::MODULES[0]},
-        SwerveModule{chassis_config::MODULES[1]},
-        SwerveModule{chassis_config::MODULES[2]},
-        SwerveModule{chassis_config::MODULES[3]}
+        SwerveModule{chassis_config::modules::MODULES[0]},
+        SwerveModule{chassis_config::modules::MODULES[1]},
+        SwerveModule{chassis_config::modules::MODULES[2]},
+        SwerveModule{chassis_config::modules::MODULES[3]}
     };
 
     // 本拍控制采用的模式和整车速度。

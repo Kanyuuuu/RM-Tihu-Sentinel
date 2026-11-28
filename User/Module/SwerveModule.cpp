@@ -68,14 +68,14 @@ bool SwerveModule::isSteeringOnline(uint32_t now_ms) const
 {
     return steering_received_ &&
            (now_ms - steering_last_rx_ <
-            chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
+            chassis_config::timing::MOTOR_FEEDBACK_TIMEOUT_MS);
 }
 
 bool SwerveModule::isDriveOnline(uint32_t now_ms) const
 {
     return drive_received_ &&
            (now_ms - drive_last_rx_ <
-            chassis_config::MOTOR_FEEDBACK_TIMEOUT_MS);
+            chassis_config::timing::MOTOR_FEEDBACK_TIMEOUT_MS);
 }
 
 bool SwerveModule::isOnline(uint32_t now_ms) const
@@ -107,7 +107,7 @@ std::optional<SwerveWheelTarget> SwerveModule::prepareTarget(
         raw_target,
         current_angle_rad_,
         hold_angle_rad,
-        chassis_config::WHEEL_STOP_SPEED_MPS
+        chassis_config::control::WHEEL_STOP_SPEED_MPS
     );
     last_target_angle_rad_ = optimized_target.angle_rad;
     return optimized_target;
@@ -118,11 +118,11 @@ int16_t SwerveModule::updateDriveControl(
 {
     // 编译期计算换算系数；轮径未配置时不进行除法。
     constexpr float MPS_TO_MOTOR_RPM =
-        (chassis_config::WHEEL_RADIUS_M > 0.0f &&
-         chassis_config::DRIVE_GEAR_RATIO > 0.0f)
-        ? (60.0f * chassis_config::DRIVE_GEAR_RATIO /
+        (chassis_config::geometry::WHEEL_RADIUS_M > 0.0f &&
+         chassis_config::geometry::DRIVE_GEAR_RATIO > 0.0f)
+        ? (60.0f * chassis_config::geometry::DRIVE_GEAR_RATIO /
            (2.0f * 3.14159265358979323846f *
-            chassis_config::WHEEL_RADIUS_M))
+            chassis_config::geometry::WHEEL_RADIUS_M))
         : 0.0f;
 
     if (!target || !isSteeringOnline(now_ms) || !std::isfinite(current_angle_rad_) ||

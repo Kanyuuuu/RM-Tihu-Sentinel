@@ -77,7 +77,6 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/RTOS/comm_service_task.cpp
     User/RTOS/imu_task.cpp
 
-    User/Debug/motor_speed_debug.cpp
 )
 
 # Add include paths
@@ -86,10 +85,20 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-# Add project symbols (macros)
+set(CHASSIS_MODE NORMAL CACHE STRING "Chassis control mode")
+set(chassis_modes NORMAL DRIVE_SPEED STEERING_SPEED)
+set_property(CACHE CHASSIS_MODE PROPERTY STRINGS ${chassis_modes})
+if(NOT CHASSIS_MODE IN_LIST chassis_modes)
+    message(FATAL_ERROR "Unsupported CHASSIS_MODE: ${CHASSIS_MODE}")
+endif()
+
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user defined symbols
+    CHASSIS_CONTROL_MODE=CHASSIS_MODE_${CHASSIS_MODE}
 )
+
+if(CHASSIS_MODE STREQUAL "DRIVE_SPEED" OR CHASSIS_MODE STREQUAL "STEERING_SPEED")
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/motor_speed_debug.cpp)
+endif()
 
 # Remove wrong libob.a library dependency when using cpp files
 list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)

@@ -6,6 +6,8 @@
 
 #include "User/BSP/bsp_uart.hpp"
 #include "User/Device/DR16.hpp"
+#include "User/Config/chassis_build.hpp"
+#include "User/Config/chassis_config.hpp"
 
 #include <atomic>
 
@@ -77,9 +79,6 @@ extern "C" void Comm_Service_Task(void* argument)
     const bool rx_started = uart3().startReceive();
     configASSERT(rx_started);
 
-    constexpr float max_linear_mps = 1.0f;
-    constexpr float max_yaw_rad_s = 1.0f;
-
     constexpr uint32_t period_ticks = pdMS_TO_TICKS(5);
     static_assert(period_ticks > 0);
 
@@ -110,15 +109,16 @@ extern "C" void Comm_Service_Task(void* argument)
 
             if (rc.s2 == DR16Receiver::SW_MID)
             {
-                // 单电机调速使用右摇杆纵轴。
+#if CHASSIS_SPEED_TUNING
                 chassis_command.debug_speed_stick = rc.right_y;
+#endif
                 chassis_command.enabled = true;
                 chassis_command.mode = ChassisMode::Independent;
 
                 chassis_command.velocity = {
-                    max_linear_mps * rc.left_y,
-                    -max_linear_mps * rc.left_x,
-                    -max_yaw_rad_s * rc.right_x
+                    chassis_config::remote::MAX_LINEAR_MPS * rc.left_y,
+                    -chassis_config::remote::MAX_LINEAR_MPS * rc.left_x,
+                    -chassis_config::remote::MAX_YAW_RAD_S * rc.right_x
                 };
             }
 

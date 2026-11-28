@@ -6,8 +6,6 @@
 #include "User/Module/chassis.hpp"
 #include "User/RTOS/comm_service_task.hpp"
 
-static constexpr uint32_t CHASSIS_PERIOD_MS = 2;
-
 static Chassis chassis;
 static volatile uint32_t chassis_no_delay_count = 0;
 
@@ -17,7 +15,7 @@ extern "C" void Chassis_Control_Task(void* argument)
     // 初始化时明确绑定各电机的接收 mailbox。
     chassis.init();
 
-    constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(CHASSIS_PERIOD_MS);
+    constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(chassis_config::timing::CONTROL_PERIOD_MS);
     static_assert(PERIOD_TICKS > 0);
     uint32_t wake_tick = osKernelGetTickCount();
 
@@ -38,7 +36,7 @@ extern "C" void Chassis_Control_Task(void* argument)
         // 在读取反馈之后取时，避免新反馈的时间戳晚于检查时刻。
         const uint32_t now_ms = HAL_GetTick();
 
-        if (now_ms - command.received_at_ms >= CHASSIS_COMMAND_TIMEOUT_MS)
+        if (now_ms - command.received_at_ms >= chassis_config::timing::COMMAND_TIMEOUT_MS)
         {
             command_fresh = false;
         }

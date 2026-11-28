@@ -2,29 +2,7 @@
 
 #include <cstdint>
 #include "User/Algorithm/swerve_kinematics.hpp"
-#define CHASSIS_MODE_NORMAL          0
-#define CHASSIS_MODE_STEERING_SPEED  1
-#define CHASSIS_MODE_DRIVE_SPEED     2
-
-// 可以在这里修改，也可以通过编译器 -D 参数覆盖。
-#ifndef CHASSIS_CONTROL_MODE
-#define CHASSIS_CONTROL_MODE CHASSIS_MODE_DRIVE_SPEED
-#endif
-
-#if CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL && \
-    CHASSIS_CONTROL_MODE != CHASSIS_MODE_STEERING_SPEED && \
-    CHASSIS_CONTROL_MODE != CHASSIS_MODE_DRIVE_SPEED
-#error "Unsupported CHASSIS_CONTROL_MODE"
-#endif
-#define CHASSIS_SPEED_TUNING (CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL)
-
-// 编译时选择给速来源：0 遥控器，1 VOFA。
-#ifndef CHASSIS_DEBUG_RPM_FROM_VOFA
-#define CHASSIS_DEBUG_RPM_FROM_VOFA 0
-#endif
-#if CHASSIS_DEBUG_RPM_FROM_VOFA != 0 && CHASSIS_DEBUG_RPM_FROM_VOFA != 1
-#error "Unsupported debug speed source"
-#endif
+#include "User/Control/pid.hpp"
 
 // 一个安装位置对应一条配置，不保存运行状态。
 struct SwerveModuleConfig
@@ -47,15 +25,8 @@ struct SwerveModuleConfig
 
 namespace chassis_config
 {
-enum class CanBus { Can1, Can2 };
-inline constexpr CanBus DRIVE_BUS = CanBus::Can1;
-inline constexpr CanBus STEERING_BUS = CanBus::Can1;
-
-// 0 左前、1 右前、2 右后、3 左后。
-inline constexpr uint32_t SPEED_DEBUG_MODULE = 0;
-// 调参时使用电机反馈坐标下的转子 RPM；整车运行不使用这个限幅。
-inline constexpr float DEBUG_MAX_ROTOR_RPM = 2500.0f;
-
+namespace geometry
+{
 // 沿用当前工程的尺寸占位值，实车装配后确认。
 inline constexpr float WHEELBASE_M = 0.40f;
 inline constexpr float TRACK_WIDTH_M = 0.30f;
@@ -69,6 +40,13 @@ inline constexpr float DRIVE_GEAR_RATIO = 3591.0f / 187.0f;
 
 inline constexpr float HALF_LENGTH_M = WHEELBASE_M * 0.5f;
 inline constexpr float HALF_WIDTH_M = TRACK_WIDTH_M * 0.5f;
+}
+
+namespace modules
+{
+enum class CanBus { Can1, Can2 };
+inline constexpr CanBus DRIVE_BUS = CanBus::Can1;
+inline constexpr CanBus STEERING_BUS = CanBus::Can1;
 
 // 索引固定为左前、右前、右后、左后。
 // ID 是通信地址，不由索引推算。
@@ -76,7 +54,7 @@ inline constexpr float HALF_WIDTH_M = TRACK_WIDTH_M * 0.5f;
 inline constexpr SwerveModuleConfig MODULES[4] = {
     // 0：左前
     {
-        .position = {+HALF_LENGTH_M, +HALF_WIDTH_M},
+        .position = {+geometry::HALF_LENGTH_M, +geometry::HALF_WIDTH_M},
         .steering_id = 1,
         .drive_id = 1,
         .steering_zero_raw = 0,
@@ -86,7 +64,7 @@ inline constexpr SwerveModuleConfig MODULES[4] = {
 
     // 1：右前
     {
-        .position = {+HALF_LENGTH_M, -HALF_WIDTH_M},
+        .position = {+geometry::HALF_LENGTH_M, -geometry::HALF_WIDTH_M},
         .steering_id = 2,
         .drive_id = 2,
         .steering_zero_raw = 0,
@@ -96,7 +74,7 @@ inline constexpr SwerveModuleConfig MODULES[4] = {
 
     // 2：右后
     {
-        .position = {-HALF_LENGTH_M, -HALF_WIDTH_M},
+        .position = {-geometry::HALF_LENGTH_M, -geometry::HALF_WIDTH_M},
         .steering_id = 3,
         .drive_id = 3,
         .steering_zero_raw = 0,
@@ -106,7 +84,7 @@ inline constexpr SwerveModuleConfig MODULES[4] = {
 
     // 3：左后
     {
-        .position = {-HALF_LENGTH_M, +HALF_WIDTH_M},
+        .position = {-geometry::HALF_LENGTH_M, +geometry::HALF_WIDTH_M},
         .steering_id = 4,
         .drive_id = 4,
         .steering_zero_raw = 0,
@@ -114,8 +92,34 @@ inline constexpr SwerveModuleConfig MODULES[4] = {
         .drive_direction = +1
     }
 };
+}
 
-// 初始工程值，后续根据实测调整。
+namespace control
+{
+// 转子 RPM → 电流协议原始值。
+inline constexpr PidDefaults DRIVE_SPEED{5.0f, 20.0f, 0.0f, 5000.0f};
+inline constexpr PidDefaults STEERING_SPEED{12.0f, 30.0f, 0.0f, 5000.0f};
+// 舵角 rad → 舵向角速度 rad/s。
+inline constexpr PidDefaults STEERING_ANGLE{2.0f, 0.0f, 0.0f, 1.0f};
 inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
+}
+
+namespace tuning
+{
+inline constexpr unsigned MODULE_INDEX = 0;  // 0 左前、1 右前、2 右后、3 左后
+inline constexpr float MAX_ROTOR_RPM = 2500.0f;
+}
+
+namespace remote
+{
+inline constexpr float MAX_LINEAR_MPS = 1.0f;
+inline constexpr float MAX_YAW_RAD_S = 1.0f;
+}
+
+namespace timing
+{
+inline constexpr uint32_t CONTROL_PERIOD_MS = 2;
+inline constexpr uint32_t COMMAND_TIMEOUT_MS = 100;
 inline constexpr uint32_t MOTOR_FEEDBACK_TIMEOUT_MS = 20;
+}
 }

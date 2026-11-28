@@ -13,7 +13,7 @@
 
 #include "User/RTOS/imu_task.hpp"
 
-#include "User/Config/chassis_config.hpp"
+#include "User/Config/chassis_build.hpp"
 #if CHASSIS_SPEED_TUNING
 #include "User/Debug/motor_speed_debug.hpp"
 #endif

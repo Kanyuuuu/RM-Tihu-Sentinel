@@ -1,5 +1,6 @@
 #include "motor_speed_debug.hpp"
 
+#include "User/Config/chassis_build.hpp"
 #include "User/Config/chassis_config.hpp"
 
 #if CHASSIS_SPEED_TUNING
@@ -27,7 +28,7 @@ struct CommandNames
 constexpr CommandNames names = drive_test
     ? CommandNames{"drive.kp", "drive.ki", "drive.kd", "drive.rpm"}
     : CommandNames{"steer.kp", "steer.ki", "steer.kd", "steer.rpm"};
-static_assert(chassis_config::DEBUG_MAX_ROTOR_RPM > 0.0f);
+static_assert(chassis_config::tuning::MAX_ROTOR_RPM > 0.0f);
 }
 
 namespace motor_speed_debug
@@ -80,7 +81,7 @@ bool readEnabled(bool remote_allowed)
 
 float readTargetRpm(bool enabled, float stick)
 {
-    constexpr float limit = chassis_config::DEBUG_MAX_ROTOR_RPM;
+    constexpr float limit = chassis_config::tuning::MAX_ROTOR_RPM;
     if constexpr (CHASSIS_DEBUG_RPM_FROM_VOFA)
     {
         static float held_rpm = 0.0f;

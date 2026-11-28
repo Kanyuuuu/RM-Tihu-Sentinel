@@ -3,9 +3,20 @@
 #include <algorithm>
 #include <cmath>
 
+struct PidDefaults
+{
+    float kp;
+    float ki;
+    float kd;
+    float output_limit;  // 对称限幅，单位由控制环输出决定。
+};
+
 class PID
 {
 public:
+    explicit PID(const PidDefaults& defaults)
+        : PID(defaults.kp, defaults.ki, defaults.kd, defaults.output_limit) {}
+
     PID(float p, float i, float d, float limit)
         : PID(p, i, d, -limit, limit) {}
 
