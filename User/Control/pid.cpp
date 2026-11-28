@@ -3,23 +3,34 @@
 
 float PID::update(float target, float feedback, float dt)
 {
-    if (!std::isfinite(target) || !std::isfinite(feedback) ||
-        !std::isfinite(dt) || dt <= 0.0f ||
+    if (!std::isfinite(target) || !std::isfinite(feedback) || !std::isfinite(dt) || dt <= 0.0f) {
+        reset();
+        return 0.0f;
+    }
+    const float d = initialized_ && kd != 0.0f
+        ? -kd * (feedback - last_feedback_) / dt
+        : 0.0f;
+    last_feedback_ = feedback;
+    initialized_ = true;
+    return applyTerms(target - feedback, d, dt);
+}
+
+float PID::updateWithFeedbackRate(float error, float feedback_rate, float dt)
+{
+    initialized_ = false;  // 下次切回差分接口时重新采集首个反馈。
+    return applyTerms(error, -kd * feedback_rate, dt);
+}
+
+float PID::applyTerms(float error, float d, float dt)
+{
+    if (!std::isfinite(dt) || dt <= 0.0f ||
         !std::isfinite(kp) || !std::isfinite(ki) || !std::isfinite(kd) ||
         !std::isfinite(output_min) || !std::isfinite(output_max) ||
         output_min >= output_max) {
         reset();
         return 0.0f;
     }
-
-    const float error = target - feedback;
     const float p = kp * error;
-
-    // 对反馈求微分，避免目标突变引起微分冲击。
-    const float d = initialized_ && kd != 0.0f
-        ? -kd * (feedback - last_feedback_) / dt
-        : 0.0f;
-
     const float integral_limit = std::max(std::fabs(output_min), std::fabs(output_max));
     const float old_integral = std::clamp(integral_, -integral_limit, integral_limit);
     const float integral_step = ki * error * dt;
@@ -32,9 +43,6 @@ float PID::update(float target, float feedback, float dt)
         reset();
         return 0.0f;
     }
-
-    last_feedback_ = feedback;
-    initialized_ = true;
 
     float candidate = std::clamp(next_integral, -integral_limit, integral_limit);
     const float proposed = p + candidate + d;

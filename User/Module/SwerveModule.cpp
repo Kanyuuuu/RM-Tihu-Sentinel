@@ -1,6 +1,7 @@
 #include "SwerveModule.hpp"
 
 #include <cmath>
+#include <numbers>
 #include <algorithm>
 
 SwerveModule::SwerveModule(const SwerveModuleConfig& module_config)
@@ -166,12 +167,10 @@ float SwerveModule::steeringAngleLoop(
         target_angle_rad - feedback_angle_rad
     );
 
-    // 沿用原有角度环算法，输出单位为 rad/s。
-    return steering_angle_pid_.update(
-        angle_error_rad,
-        0.0f,
-        dt_s
-    );
+    constexpr float rpm_to_rad_s = 2.0f * std::numbers::pi_v<float> / 60.0f;
+    const float feedback_rad_s =
+        steering_.feedback().speed_rpm * rpm_to_rad_s * config_.steering_direction;
+    return steering_angle_pid_.updateWithFeedbackRate(angle_error_rad, feedback_rad_s, dt_s);
 }
 
 int16_t SwerveModule::updateSteeringSpeedControl(

@@ -28,9 +28,12 @@ public:
 
     float update(float target, float feedback, float dt);
 
+    // 已处理周期边界的误差，以及与反馈同坐标系的实测变化率。
+    float updateWithFeedbackRate(float error, float feedback_rate, float dt);
     void reset();
 
 private:
+    float applyTerms(float error, float d, float dt);
     float integral_ = 0.0f;
     float last_feedback_ = 0.0f;
     bool initialized_ = false;
