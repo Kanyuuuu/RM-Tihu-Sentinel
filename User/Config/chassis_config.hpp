@@ -100,7 +100,7 @@ namespace control
 inline constexpr PidDefaults DRIVE_SPEED{5.0f, 20.0f, 0.0f, 5000.0f};
 inline constexpr PidDefaults STEERING_SPEED{12.0f, 30.0f, 0.0f, 5000.0f};
 // 舵角 rad → 舵向角速度 rad/s。
-inline constexpr PidDefaults STEERING_ANGLE{2.0f, 0.0f, 0.0f, 1.0f};
+inline constexpr PidDefaults STEERING_ANGLE{42.5f, 0.0f, 0.20f, 300.0f};
 inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
 }
 
@@ -109,7 +109,8 @@ namespace tuning
 // 3508 输出轴角度 deg → 输出轴 RPM。
 inline constexpr PidDefaults DRIVE_ANGLE{16.0f, 0.0f, 0.45f, 300.0f};
 inline constexpr unsigned MODULE_INDEX = 0;  // 0 左前、1 右前、2 右后、3 左后
-inline constexpr float MAX_ROTOR_RPM = 2500.0f;
+inline constexpr float DRIVE_MAX_ROTOR_RPM = 10000.0f;
+inline constexpr float STEERING_MAX_ROTOR_RPM = 2500.0f;
 inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
 }
 

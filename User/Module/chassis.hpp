@@ -69,19 +69,12 @@ public:
     void updateStatus(const ChassisCommand& command, bool command_fresh,
                       uint32_t now_ms, ChassisOutputResult output);
 
-#if CHASSIS_SPEED_TUNING
-    // 发布本周期调试结果，不读取命令。
-    void publishDebug(uint32_t now_ms, const Currents& currents) const;
-#endif
-
     // 在 updateStatus() 后取得本周期状态副本。
     // 跨任务使用时，由所属任务通过队列发布。
     ChassisStatus status() const;
 
 private:
-#if CHASSIS_SPEED_TUNING
-    Currents runMotorSpeedTest(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
+#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
     Currents runChassisControl(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
 #endif
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
@@ -108,11 +101,6 @@ private:
     // 控制计时：用于计算电机闭环的实际时间间隔。
     uint32_t last_control_tick_ = 0;
     bool control_time_ready_ = false;
-
-#if CHASSIS_SPEED_TUNING
-    // 本拍应用的转子转速，供调试显示。
-    float debug_target_rpm_ = 0.0f;
-#endif
 
     // 在每次实际提交后更新，发布状态和复位 PID 时都保留累计值。
     uint32_t drive_submit_failures_ = 0;

@@ -136,7 +136,7 @@ private:
 };
 
 // 当前工程的波形通道数量。
-#define Channelnum 16
+#define Channelnum 12
 
 // 当前通道配置的模板实现由 Vofa.cpp 提供。
 extern template class Vofa<Channelnum>;

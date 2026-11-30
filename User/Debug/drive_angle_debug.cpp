@@ -4,13 +4,12 @@
 #if CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
 
 #include "drive_angle_debug.hpp"
-#include "tuning_input.hpp"
+#include "motor_tuning_sample.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/Vofa.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 
 namespace drive_angle_debug
 {
@@ -21,7 +20,6 @@ constexpr float ratio = chassis_config::geometry::DRIVE_GEAR_RATIO;
 constexpr int direction =
     chassis_config::modules::MODULES[chassis_config::tuning::MODULE_INDEX].drive_direction;
 static_assert(ratio > 0 && (direction == 1 || direction == -1));
-static_assert(Channelnum >= 13);
 
 enum class State { Waiting, Ready, Active, Lost };
 
@@ -119,8 +117,8 @@ void registerCommands()
     }
 }
 
-Result update(SwerveModule& wheel, bool permitted, float clock_deg,
-              float dt_s, uint32_t now_ms)
+MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
+                      float dt_s, uint32_t now_ms)
 {
     readGains();
     const auto input = tuning_input::read("angle.deg", clock_deg);
@@ -179,19 +177,18 @@ Result update(SwerveModule& wheel, bool permitted, float clock_deg,
         current = wheel.updateDriveSpeedControl(rotor_target_rpm, dt_s, now_ms);
     }
 
-    // CH1–6：目标角、实测角、误差 (deg)、外环 P/I/D。
-    // CH7–9：零点状态 (-1 丢失、0 等待、1 有效)、角度环运行、电机在线。
-    // CH10–12：内环目标和反馈 (转子 RPM)、电流给定 raw。
-    const float reference =
-        state == State::Lost ? -1.0f : (state == State::Waiting ? 0.0f : 1.0f);
-    const float trace[] = {
-        target_deg, measured_deg, target_deg - measured_deg,
-        angle_pid.kp, angle_pid.ki, angle_pid.kd,
-        reference, state == State::Active ? 1.0f : 0.0f, online ? 1.0f : 0.0f,
-        rotor_target_rpm, static_cast<float>(feedback.speed_rpm), static_cast<float>(current)
-    };
-    vofa.set_channels(1, trace, std::size(trace));
-    return {current, state == State::Active};
+    const MotorTestResult result{current, state == State::Active};
+    publishMotorTuning({
+        .target = target_deg,
+        .measured = measured_deg,
+        .feedback_current_raw = feedback.current_raw,
+        .target_rpm = rotor_target_rpm,
+        .feedback_rpm = feedback.speed_rpm,
+        .control = result,
+        .source = input.source,
+        .online = online
+    }, angle_pid);
+    return result;
 }
 }
 #endif

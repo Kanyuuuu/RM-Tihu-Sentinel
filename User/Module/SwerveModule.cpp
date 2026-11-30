@@ -198,7 +198,7 @@ int16_t SwerveModule::updateSteeringSpeedControl(
     );
 }
 
-int16_t SwerveModule::updateSteeringControl(
+SteeringControlResult SwerveModule::updateSteeringControl(
     const std::optional<SwerveWheelTarget>& target, float dt_s, uint32_t now_ms)
 {
     // 先检查角度控制所需的反馈和目标。
@@ -208,7 +208,7 @@ int16_t SwerveModule::updateSteeringControl(
     {
         steering_angle_pid_.reset();
         steering_speed_pid_.reset();
-        return 0;
+        return {};
     }
 
     // 角度外环：得到舵轮坐标下的目标角速度。
@@ -228,11 +228,8 @@ int16_t SwerveModule::updateSteeringControl(
         static_cast<float>(config_.steering_direction);
 
     // 通过公共速度控制入口执行内环。
-    return updateSteeringSpeedControl(
-        target_rpm,
-        dt_s,
-        now_ms
-    );
+    const int16_t current = updateSteeringSpeedControl(target_rpm, dt_s, now_ms);
+    return {target_rpm, current};
 }
 
 bool SwerveModule::bindFeedbackMailboxes(

@@ -1,10 +1,9 @@
 #include "User/Debug/steering_angle_debug.hpp"
-#include "tuning_input.hpp"
+#include "motor_tuning_sample.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/Vofa.hpp"
 
 #include <cmath>
-#include <iterator>
 #include <numbers>
 #include <optional>
 
@@ -50,8 +49,8 @@ void registerCommands()
     }
 }
 
-Result update(SwerveModule& wheel, bool permitted, float clock_deg,
-              float dt_s, uint32_t now_ms)
+MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
+                      float dt_s, uint32_t now_ms)
 {
     readGains(wheel);
     const auto input = tuning_input::read("steer.angle.deg", clock_deg);
@@ -69,18 +68,19 @@ Result update(SwerveModule& wheel, bool permitted, float clock_deg,
         target = SwerveWheelTarget{.speed_mps = 0.0f, .angle_rad = angle_rad};
     }
 
-    const int16_t current = wheel.updateSteeringControl(target, dt_s, now_ms);
-    const auto& pid = wheel.steeringAnglePid();
-    const float error_deg = target ? -wrapAngleRad(target->angle_rad - measured_rad) * rad_to_deg : 0.0f;
-    const float trace[] = {
-        target ? clockDeg(target->angle_rad) : 0.0f,
-        online && std::isfinite(measured_rad) ? clockDeg(measured_rad) : 0.0f,
-        error_deg, pid.kp, pid.ki, pid.kd, ready ? 1.0f : 0.0f,
-        target ? 1.0f : 0.0f, online ? 1.0f : 0.0f
-    };
-    vofa.set_channels(1, trace, std::size(trace));
-    vofa.set(11, static_cast<float>(wheel.steering().feedback().speed_rpm));
-    vofa.set(12, static_cast<float>(current));
-    return {current, target.has_value()};
+    const auto steering = wheel.updateSteeringControl(target, dt_s, now_ms);
+    const auto& feedback = wheel.steering().feedback();
+    const MotorTestResult result{steering.current, target.has_value()};
+    publishMotorTuning({
+        .target = target ? clockDeg(target->angle_rad) : 0.0f,
+        .measured = online && std::isfinite(measured_rad) ? clockDeg(measured_rad) : 0.0f,
+        .feedback_current_raw = feedback.current_raw,
+        .target_rpm = steering.target_rpm,
+        .feedback_rpm = feedback.speed_rpm,
+        .control = result,
+        .source = input.source,
+        .online = online
+    }, wheel.steeringAnglePid());
+    return result;
 }
 }

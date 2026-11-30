@@ -1,24 +1,23 @@
 #include "motor_speed_debug.hpp"
-#include "tuning_input.hpp"
 
 #include "User/Config/chassis_build.hpp"
 #include "User/Config/chassis_config.hpp"
 
 #if CHASSIS_SPEED_TUNING
 
+#include "motor_tuning_sample.hpp"
 #include <algorithm>
 #include <cmath>
 #include "User/Module/Vofa.hpp"
 #include "User/Module/SwerveModule.hpp"
 
-static_assert(
-    Channelnum >= 16,
-    "VOFA requires channels 9-15"
-);
-
 namespace
 {
 constexpr bool drive_test = CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED;
+constexpr float limit_rpm = drive_test ? chassis_config::tuning::DRIVE_MAX_ROTOR_RPM
+                                       : chassis_config::tuning::STEERING_MAX_ROTOR_RPM;
+static_assert(limit_rpm > 0.0f);
+
 struct CommandNames
 {
     const char* kp;
@@ -29,7 +28,6 @@ struct CommandNames
 constexpr CommandNames names = drive_test
     ? CommandNames{"drive.kp", "drive.ki", "drive.kd", "drive.rpm"}
     : CommandNames{"steer.kp", "steer.ki", "steer.kd", "steer.rpm"};
-static_assert(chassis_config::tuning::MAX_ROTOR_RPM > 0.0f);
 }
 
 namespace motor_speed_debug
@@ -45,11 +43,16 @@ void registerCommands()
     }
 }
 
-SpeedRequest readTarget(bool permitted, float stick)
+namespace
 {
-    constexpr float limit = chassis_config::tuning::MAX_ROTOR_RPM;
-    const float stick_rpm = std::isfinite(stick) ? std::clamp(stick, -1.0f, 1.0f) * limit : 0.0f;
-    const auto input = tuning_input::read(names.rpm, stick_rpm);
+struct SpeedRequest
+{
+    bool enabled;
+    float rpm;
+};
+
+SpeedRequest readTarget(bool permitted, const tuning_input::Input& input)
+{
     float enable_value;
     const bool has_enable = vofa.takeCommand("enable", enable_value);
 
@@ -63,7 +66,7 @@ SpeedRequest readTarget(bool permitted, float stick)
     if (!permitted)
         return {};
     if (input.source == tuning_input::Source::Remote)
-        return {true, stick_rpm};
+        return {true, input.target.value_or(0.0f)};
 
     if (has_enable && !input.changed)
         vofa_enabled = enable_value >= 0.01f;
@@ -73,7 +76,7 @@ SpeedRequest readTarget(bool permitted, float stick)
         return {};
     }
     if (input.target)
-        held_rpm = std::clamp(*input.target, -limit, limit);
+        held_rpm = std::clamp(*input.target, -limit_rpm, limit_rpm);
     return {true, held_rpm};
 }
 
@@ -109,36 +112,44 @@ void updateSpeedGains(SwerveModule& module)
         (void)module.setSteeringSpeedGains(kp, ki, kd);
 }
 
-void publish(
-    const SwerveModule& module, uint32_t now_ms,
-    float target_rpm,
-    int16_t command_raw)
-{
-    const auto& pid = drive_test ? module.driveSpeedPid() : module.steeringSpeedPid();
-
-    const bool online = drive_test ? module.isDriveOnline(now_ms) : module.isSteeringOnline(now_ms);
-    const int16_t rpm = drive_test ? module.drive().feedback().speed_rpm
-                                   : module.steering().feedback().speed_rpm;
-    const float values[] = {
-        online ? 1.0f : 0.0f,
-        target_rpm,
-        static_cast<float>(rpm),
-        static_cast<float>(command_raw),
-        pid.kp,
-        pid.ki,
-        pid.kd
-    };
-
-    // 9：被测电机在线
-    // 10：本周期目标 RPM
-    // 11：反馈 RPM
-    // 12：电流给定 raw
-    // 13：Kp
-    // 14：Ki
-    // 15：Kd
-    (void)vofa.set_channels(9, values, 7);
 }
 
+MotorTestResult update(SwerveModule& wheel, bool permitted, float stick,
+                      float dt_s, uint32_t now_ms)
+{
+    const bool online = drive_test ? wheel.isDriveOnline(now_ms) : wheel.isSteeringOnline(now_ms);
+    const float stick_rpm = std::isfinite(stick) ? std::clamp(stick, -1.0f, 1.0f) * limit_rpm : 0.0f;
+    const auto input = tuning_input::read(names.rpm, stick_rpm);
+    const auto request = readTarget(permitted && online, input);
+    updateSpeedGains(wheel);
+
+    int16_t current = 0;
+    if (request.enabled)
+    {
+        if constexpr (drive_test)
+            current = wheel.updateDriveSpeedControl(request.rpm, dt_s, now_ms);
+        else
+            current = wheel.updateSteeringSpeedControl(request.rpm, dt_s, now_ms);
+    }
+
+    const MotorTestResult result{current, request.enabled};
+    const auto feedback_rpm = drive_test ? wheel.drive().feedback().speed_rpm
+                                         : wheel.steering().feedback().speed_rpm;
+    const auto feedback_current = drive_test ? wheel.drive().feedback().current_raw
+                                             : wheel.steering().feedback().current_raw;
+    const auto& pid = drive_test ? wheel.driveSpeedPid() : wheel.steeringSpeedPid();
+    publishMotorTuning({
+        .target = request.rpm,
+        .measured = static_cast<float>(feedback_rpm),
+        .feedback_current_raw = feedback_current,
+        .target_rpm = request.rpm,
+        .feedback_rpm = feedback_rpm,
+        .control = result,
+        .source = input.source,
+        .online = online
+    }, pid);
+    return result;
+}
 }
 
 #endif

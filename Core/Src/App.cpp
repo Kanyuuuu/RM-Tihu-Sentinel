@@ -74,10 +74,6 @@ void setup()
     );
     configASSERT(subscribed);
 
-    // 注册通道回传测试命令。
-    const auto test_command = vofa.registerCommand("test.value");
-    configASSERT(test_command != Vofa<Channelnum>::INVALID_COMMAND);
-
 #if CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL
     tuning_input::registerCommand();
 #endif
@@ -128,14 +124,6 @@ extern "C" void StartVofaTask(void* argument)
             // 组帧和命令解析由 VOFA 模块完成。
             vofa.feed(data.data, data.length);
         }
-        // 收到新值时，更新测试通道。
-        float value;
-
-        if (vofa.takeCommand("test.value", value))
-        {
-            vofa.set(0, value);
-        }
-
         // 尝试发送最新显示数据。
         vofa.try_send();
 

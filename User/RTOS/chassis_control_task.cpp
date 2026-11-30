@@ -46,10 +46,6 @@ extern "C" void Chassis_Control_Task(void* argument)
 
         chassis.updateStatus(command, command_fresh, now_ms, output);
 
-#if CHASSIS_SPEED_TUNING
-        chassis.publishDebug(now_ms, currents);
-#endif
-
         wake_tick += PERIOD_TICKS;
 
         if (osDelayUntil(wake_tick) != osOK)

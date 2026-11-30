@@ -17,6 +17,12 @@ struct WheelCurrent
     int16_t steer = 0;
 };
 
+struct SteeringControlResult
+{
+    float target_rpm;  // 本拍送入舵向速度内环的电机转速。
+    int16_t current;   // 速度内环的电流给定。
+};
+
 class SwerveModule
 {
 public:
@@ -45,7 +51,7 @@ public:
     // dt_s 单位为秒，now_ms 单位为毫秒。
     int16_t updateDriveControl(
         const std::optional<SwerveWheelTarget>& target, float dt_s, uint32_t now_ms);
-    int16_t updateSteeringControl(
+    SteeringControlResult updateSteeringControl(
         const std::optional<SwerveWheelTarget>& target, float dt_s, uint32_t now_ms);
 
     // 驱动内环：目标与 M3508 反馈均为减速前转子 RPM。

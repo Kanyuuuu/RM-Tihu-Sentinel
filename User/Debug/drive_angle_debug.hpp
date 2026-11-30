@@ -1,18 +1,12 @@
 #pragma once
 
-#include <cstdint>
+#include "User/Debug/motor_test_result.hpp"
 
 class SwerveModule;
 
 namespace drive_angle_debug
 {
-struct Result
-{
-    int16_t current;
-    bool active;
-};
-
 void registerCommands();
-Result update(SwerveModule& wheel, bool permitted, float clock_deg,
-              float dt_s, uint32_t now_ms);
+MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
+                      float dt_s, uint32_t now_ms);
 }
