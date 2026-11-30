@@ -130,6 +130,7 @@ MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
         online && feedback.angle_raw < counts_per_turn && std::isfinite(dt_s) &&
         dt_s > 0.0f && dt_s < chassis_config::timing::MOTOR_FEEDBACK_TIMEOUT_MS * 0.001f;
 
+    // 先建立零点，或用本拍反馈更新累计角度。
     if (!permitted)
     {
         if (state != State::Waiting)
@@ -145,28 +146,31 @@ MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
             state = State::Ready;
         }
     }
-    else if (state != State::Lost)
+    else if (state != State::Lost && (!valid || !accumulate(feedback, rx_ms)))
     {
-        if (!valid || !accumulate(feedback, rx_ms))
-        {
-            clearReference(wheel, State::Lost);
-        }
-        else if (input.changed && input.source == tuning_input::Source::Vofa)
+        clearReference(wheel, State::Lost);
+    }
+
+    const float measured_deg = measuredAngleDeg();
+
+    // 零点就绪后即可采用本拍目标。
+    if (state == State::Ready || state == State::Active)
+    {
+        if (input.changed && input.source == tuning_input::Source::Vofa)
         {
             angle_pid.reset();
             wheel.resetControl();
-            target_deg = measuredAngleDeg();
+            target_deg = measured_deg;
             state = State::Ready;
         }
         else if (input.target && std::isfinite(*input.target))
         {
             target_deg = input.source == tuning_input::Source::Remote
-                ? nearestClockTarget(*input.target, measuredAngleDeg()) : *input.target;
+                ? nearestClockTarget(*input.target, measured_deg)
+                : *input.target;
             state = State::Active;
         }
     }
-
-    const float measured_deg = measuredAngleDeg();
 
     float rotor_target_rpm = 0.0f;
     int16_t current = 0;
