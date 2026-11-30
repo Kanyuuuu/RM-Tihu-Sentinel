@@ -256,20 +256,23 @@ Chassis::Currents Chassis::runChassisControl(
 
 float Chassis::controlDt()
 {
+    constexpr uint32_t timeout_ticks =
+        chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS * TIM2_COUNTER_HZ / 1000U;
+
     const uint32_t now_tick = __HAL_TIM_GET_COUNTER(&htim2);
+    const uint32_t elapsed_ticks = now_tick - last_control_tick_;
+    last_control_tick_ = now_tick;
 
-    float dt_s = 0.0f;
-
-    if (control_time_ready_)
+    if (!control_time_ready_)
     {
-        dt_s = static_cast<float>(
-            now_tick - last_control_tick_
-        ) / TIM2_COUNTER_HZ;
+        control_time_ready_ = true;
+        return 0.0f;
     }
 
-    last_control_tick_ = now_tick;
-    control_time_ready_ = true;
-    return dt_s;
+    if (elapsed_ticks >= timeout_ticks)
+        return 0.0f;
+
+    return static_cast<float>(elapsed_ticks) / TIM2_COUNTER_HZ;
 }
 
 ChassisOutputResult Chassis::sendOutput(const Currents& currents)

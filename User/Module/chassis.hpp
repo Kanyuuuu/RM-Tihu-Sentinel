@@ -79,7 +79,7 @@ private:
 #endif
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
 
-    // TIM2 实测的闭环间隔，单位 s；首次使能时返回 0。
+    // 返回 TIM2 实测的闭环间隔（秒）。首次使能或间隔达到超时阈值时返回 0。
     float controlDt();
 
     // 复位控制器、目标和计时基准。

@@ -123,6 +123,7 @@ inline constexpr float MAX_YAW_RAD_S = 1.0f;
 namespace timing
 {
 inline constexpr uint32_t CONTROL_PERIOD_MS = 2;
+inline constexpr uint32_t CONTROL_INTERVAL_TIMEOUT_MS = 20;
 inline constexpr uint32_t COMMAND_TIMEOUT_MS = 100;
 inline constexpr uint32_t MOTOR_FEEDBACK_TIMEOUT_MS = 20;
 }
