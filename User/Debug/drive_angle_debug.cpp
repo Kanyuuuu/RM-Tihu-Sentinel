@@ -113,7 +113,7 @@ void registerCommands()
     for (const char* name : names)
     {
         const auto id = vofa.registerCommand(name);
-        configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
+        configASSERT(id != Vofa::INVALID_COMMAND);
     }
 }
 

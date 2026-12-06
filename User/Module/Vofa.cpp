@@ -5,8 +5,7 @@
 #include <cstdlib>
 #include <cmath>
 
-template<std::size_t ChannelCount>
-Vofa<ChannelCount>::Vofa()
+Vofa::Vofa()
 {
     // VOFA+ 浮点协议固定帧尾 0x00 0x00 0x80 0x7F
     frame_.tail[0] = 0x00U;
@@ -15,8 +14,7 @@ Vofa<ChannelCount>::Vofa()
     frame_.tail[3] = 0x7FU;
 }
 
-template<std::size_t ChannelCount>
-void Vofa<ChannelCount>::uartEvent(
+void Vofa::uartEvent(
     void* context,
     BspUart::Event event,
     uint32_t error_code)
@@ -31,8 +29,7 @@ void Vofa<ChannelCount>::uartEvent(
     }
 }
 
-template<std::size_t ChannelCount>
-bool Vofa<ChannelCount>::link(BspUart& uart)
+bool Vofa::link(BspUart& uart)
 {
     if (uart_ != nullptr)
     {
@@ -43,40 +40,33 @@ bool Vofa<ChannelCount>::link(BspUart& uart)
     return true;
 }
 
-template<std::size_t ChannelCount>
-bool Vofa<ChannelCount>::is_busy() const
+bool Vofa::isBusy() const
 {
     return tx_busy_.load();
 }
 
-template<std::size_t ChannelCount>
-void Vofa<ChannelCount>::set(std::size_t idx, float val)
+void Vofa::set(std::size_t idx, float val)
 {
-    (void)set_channels(idx, &val, 1);
+    (void)setChannels(idx, std::span<const float>{&val, 1});
 }
 
-template<std::size_t ChannelCount>
-bool Vofa<ChannelCount>::set_channels(
-    std::size_t first,
-    const float* values,
-    std::size_t count)
+bool Vofa::setChannels(std::size_t first, std::span<const float> values)
 {
-    if (values == nullptr || count == 0 ||
-        first >= ChannelCount || count > ChannelCount - first)
+    if (values.empty() ||
+        first >= CHANNEL_COUNT || values.size() > CHANNEL_COUNT - first)
     {
         return false;
     }
 
     {
         platform::CriticalGuard guard;
-        std::memcpy(shadow_ + first, values, count * sizeof(float));
+        std::memcpy(shadow_ + first, values.data(), values.size_bytes());
     }
 
     return true;
 }
 
-template<std::size_t ChannelCount>
-bool Vofa<ChannelCount>::try_send()
+bool Vofa::trySend()
 {
     if (uart_ == nullptr)
     {
@@ -117,8 +107,7 @@ bool Vofa<ChannelCount>::try_send()
     return true;
 }
 
-template<std::size_t ChannelCount>
-auto Vofa<ChannelCount>::registerCommand(const char* name) -> CommandId
+auto Vofa::registerCommand(const char* name) -> CommandId
 {
     if (name == nullptr || name[0] == '\0')
         return INVALID_COMMAND;
@@ -150,8 +139,7 @@ auto Vofa<ChannelCount>::registerCommand(const char* name) -> CommandId
     return id;
 }
 
-template<std::size_t ChannelCount>
-std::size_t Vofa<ChannelCount>::feed(
+std::size_t Vofa::feed(
     const uint8_t* data,
     std::size_t length)
 {
@@ -204,8 +192,7 @@ std::size_t Vofa<ChannelCount>::feed(
     return accepted;
 }
 
-template<std::size_t ChannelCount>
-bool Vofa<ChannelCount>::takeCommand(CommandId id, float& value)
+bool Vofa::takeCommand(CommandId id, float& value)
 {
     if (id >= command_count_)
         return false;
@@ -224,14 +211,12 @@ bool Vofa<ChannelCount>::takeCommand(CommandId id, float& value)
     return available;
 }
 
-template<std::size_t ChannelCount>
-bool Vofa<ChannelCount>::takeCommand(const char* name, float& value)
+bool Vofa::takeCommand(const char* name, float& value)
 {
     return takeCommand(findCommand(name), value);
 }
 
-template<std::size_t ChannelCount>
-auto Vofa<ChannelCount>::findCommand(const char* name) const -> CommandId
+auto Vofa::findCommand(const char* name) const -> CommandId
 {
     if (name != nullptr)
     {
@@ -245,8 +230,7 @@ auto Vofa<ChannelCount>::findCommand(const char* name) const -> CommandId
     return INVALID_COMMAND;
 }
 
-template<std::size_t ChannelCount>
-bool Vofa<ChannelCount>::parseCommand()
+bool Vofa::parseCommand()
 {
     char* separator = std::strchr(line_, '=');
     if (separator == nullptr)
@@ -277,8 +261,5 @@ bool Vofa<ChannelCount>::parseCommand()
     return true;
 }
 
-// 为当前通道配置生成模板成员实现。
-template class Vofa<Channelnum>;
-
 // 全局对象。
-Vofa<Channelnum> vofa;
+Vofa vofa;

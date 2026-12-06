@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstring>
 #include <cstdint>
 #include "stm32f4xx_hal.h"
@@ -65,46 +66,46 @@ private:
 class BspCan
 {
 public:
+    static constexpr std::size_t MAX_RX_SLOTS = 12;
+    static constexpr uint32_t MAX_STD_ID = 0x7FFu;
+
     enum class StartResult : uint8_t
     {
         Ok, Can1FilterFailed, Can2FilterFailed, Can1StartFailed, Can2StartFailed,
         Can1RxNotificationFailed, Can2RxNotificationFailed
     };
 
+    static constexpr bool isValidStdId(uint32_t id)
+    {
+        return id <= MAX_STD_ID;
+    }
+
     // 在任务启动前调用一次。返回第一个失败的步骤。
     static StartResult startBuses();
     explicit BspCan(CAN_HandleTypeDef* hcan);
 
-    // 立即尝试提交，发送邮箱满时返回 false。
+    // 立即尝试提交标准数据帧（内部加任务级临界区保护）；参数无效或发送邮箱满时返回 false。
     bool sendFrame(const CanFrame& frame);
 
-    // 编译期可用的固定邮箱。
-    static constexpr bool supportsFeedbackId(uint32_t id)
-    {
-        return id >= FIRST_FEEDBACK_ID && id <= LAST_FEEDBACK_ID;
-    }
-
-    // 根据本总线上的反馈 ID，取得对应电机的 mailbox。
-    // 没有配置该 ID 时返回 nullptr。
-    // 每个 mailbox 只能由所属电机的控制任务消费。
-    CanRxSlot* mailbox(uint32_t feedback_id);
-
-    // 在首次发送前调用。每条总线另有一个可按标准 ID 分配的邮箱。
+    // 按标准帧 ID 打开或复用接收槽位（任意 0x000~0x7FF，不区分电机协议）。
     // 相同 ID 重复打开返回同一个邮箱，每个 ID 应只由一个设备消费。
-    // 额外邮箱已分配给其他 ID 或 ID 无效时返回 nullptr。
-    CanRxSlot* openMailbox(uint32_t feedback_id);
+    // ID 无效或本总线槽位已满时返回 nullptr。
+    CanRxSlot* openMailbox(uint32_t std_id);
 
     void onRxInterrupt();
 
 private:
-    CAN_HandleTypeDef* hcan_;
+    struct RxEntry
+    {
+        uint32_t std_id = 0;
+        CanRxSlot slot{};
+    };
 
-    static constexpr uint32_t FIRST_FEEDBACK_ID = 0x201;
-    static constexpr uint32_t LAST_FEEDBACK_ID = 0x208;
-    CanRxSlot mailboxes_[LAST_FEEDBACK_ID - FIRST_FEEDBACK_ID + 1]{};
-    static constexpr uint32_t UNASSIGNED_ID = 0xFFFFFFFFu;
-    uint32_t extra_feedback_id_ = UNASSIGNED_ID;
-    CanRxSlot extra_mailbox_{};
+    CanRxSlot* findMailbox(uint32_t std_id);
+
+    CAN_HandleTypeDef* hcan_;
+    RxEntry rx_entries_[MAX_RX_SLOTS]{};
+    std::size_t rx_count_ = 0;
 };
 
 BspCan& can1();

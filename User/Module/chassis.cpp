@@ -25,11 +25,19 @@ constexpr bool supportedMotorAddresses()
         const M3508 drive{wheel.drive_id};
         const GM6020 steering{wheel.steering_id};
         if (!drive.hasValidId() || !steering.hasValidId() ||
-            !BspCan::supportsFeedbackId(drive.feedbackId()) ||
-            !BspCan::supportsFeedbackId(steering.feedbackId()))
+            !BspCan::isValidStdId(drive.feedbackId()) ||
+            !BspCan::isValidStdId(steering.feedbackId()))
             return false;
     }
     return true;
+}
+
+constexpr bool fitsRxMailboxCapacity()
+{
+    constexpr std::size_t wheel_count = std::size(MODULES);
+    const std::size_t needed =
+        DRIVE_BUS == STEERING_BUS ? wheel_count * 2 : wheel_count;
+    return needed <= BspCan::MAX_RX_SLOTS;
 }
 
 constexpr bool uniqueFeedbackAddresses()
@@ -65,7 +73,8 @@ constexpr bool oneCommandGroupPerAxis()
     return true;
 }
 
-static_assert(supportedMotorAddresses(), "Motor ID is invalid or has no CAN receive mailbox");
+static_assert(supportedMotorAddresses(), "Motor ID or CAN standard ID is invalid");
+static_assert(fitsRxMailboxCapacity(), "Too many motors assigned to a single CAN bus");
 static_assert(uniqueFeedbackAddresses(), "Duplicate motor feedback ID on the same CAN bus");
 static_assert(oneCommandGroupPerAxis(), "Each axis must fit in a single CAN command frame");
 

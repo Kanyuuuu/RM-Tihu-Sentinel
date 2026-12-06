@@ -14,7 +14,7 @@ void registerCommand(Source initial_source)
 {
     source = initial_source;
     const auto id = vofa.registerCommand("tune.source");
-    configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
+    configASSERT(id != Vofa::INVALID_COMMAND);
 }
 
 Input read(const char* target_name, float remote_target)
@@ -45,7 +45,7 @@ void registerSpeedCommands(const SpeedCommands& names)
     for (const char* name : {names.kp, names.ki, names.kd, names.rpm, "enable"})
     {
         const auto id = vofa.registerCommand(name);
-        configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
+        configASSERT(id != Vofa::INVALID_COMMAND);
     }
 }
 

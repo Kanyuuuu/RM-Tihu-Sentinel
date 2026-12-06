@@ -12,7 +12,7 @@ void initVofaUart()
     // 订阅：USART6 发送完成后通知 VOFA。
     const bool subscribed = uart6().subscribe(
         BspUart::TxComplete,
-        &Vofa<Channelnum>::uartEvent,
+        &Vofa::uartEvent,
         &vofa
     );
     configASSERT(subscribed);
@@ -43,7 +43,7 @@ extern "C" void StartVofaTask(void* argument)
             vofa.feed(data.data, data.length);
         }
         // 尝试发送最新显示数据。
-        vofa.try_send();
+        vofa.trySend();
 
         wake_tick += pdMS_TO_TICKS(5);
         osDelayUntil(wake_tick);

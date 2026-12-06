@@ -248,10 +248,10 @@ bool SwerveModule::bindFeedbackMailboxes(
     }
 
     CanRxSlot* steering_rx =
-        steering_bus.mailbox(steering_.feedbackId());
+        steering_bus.openMailbox(steering_.feedbackId());
 
     CanRxSlot* drive_rx =
-        drive_bus.mailbox(drive_.feedbackId());
+        drive_bus.openMailbox(drive_.feedbackId());
 
     if (steering_rx == nullptr || drive_rx == nullptr)
     {
