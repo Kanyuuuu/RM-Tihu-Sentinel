@@ -8,6 +8,7 @@
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
 #include "User/Module/heading_sample.hpp"
+#include "User/Platform/time.hpp"
 
 // 本次输出的打包结果，以及两张 CAN 帧各自的提交结果。
 struct ChassisOutputResult
@@ -83,9 +84,6 @@ private:
 #endif
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
 
-    // 返回 TIM2 实测的闭环间隔（秒）。首次使能或间隔达到超时阈值时返回 0。
-    float controlDt();
-
     // 复位控制器、目标和计时基准。
     void resetControl();
 
@@ -107,8 +105,7 @@ private:
     ChassisVelocity control_velocity_{};
 
     // 控制计时：用于计算电机闭环的实际时间间隔。
-    uint32_t last_control_tick_ = 0;
-    bool control_time_ready_ = false;
+    platform::DeltaTimer control_timer_{chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS};
 
     // 在每次实际提交后更新，发布状态和复位 PID 时都保留累计值。
     uint32_t drive_submit_failures_ = 0;

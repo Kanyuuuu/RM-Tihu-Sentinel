@@ -1,5 +1,6 @@
 #include "./bsp_can.hpp"
 #include "can.h"
+#include "User/Platform/sync.hpp"
 
 BspCan::StartResult BspCan::startBuses()
 {
@@ -80,13 +81,10 @@ CanRxSlot* BspCan::openMailbox(uint32_t feedback_id)
     if ((hcan_ != &hcan1 && hcan_ != &hcan2) || feedback_id > 0x7FF)
         return nullptr;
 
-    const uint32_t saved_primask = __get_PRIMASK();
-    __disable_irq();
+    platform::IrqGuard guard;
     if (!supportsFeedbackId(feedback_id) && extra_feedback_id_ == UNASSIGNED_ID)
         extra_feedback_id_ = feedback_id;
-    CanRxSlot* slot = mailbox(feedback_id);
-    __set_PRIMASK(saved_primask);
-    return slot;
+    return mailbox(feedback_id);
 }
 
 void BspCan::onRxInterrupt()
@@ -152,13 +150,10 @@ extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 
 bool CanRxSlot::dequeue(CanRxFrame& out)
 {
-    // 保存原中断屏蔽状态，不能退出时无条件开启中断。
-    const uint32_t saved_primask = __get_PRIMASK();
-    __disable_irq();
+    platform::IrqGuard guard;
 
     if (count_ == 0)
     {
-        __set_PRIMASK(saved_primask);
         return false;
     }
 
@@ -173,7 +168,6 @@ bool CanRxSlot::dequeue(CanRxFrame& out)
 
     --count_;
 
-    __set_PRIMASK(saved_primask);
     return true;
 }
 

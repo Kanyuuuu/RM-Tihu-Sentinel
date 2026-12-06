@@ -1,10 +1,9 @@
 #include "User/Module/Vofa.hpp"
+#include "User/Platform/sync.hpp"
 
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
-
-#include "task.h"
 
 template<std::size_t ChannelCount>
 Vofa<ChannelCount>::Vofa()
@@ -68,9 +67,10 @@ bool Vofa<ChannelCount>::set_channels(
         return false;
     }
 
-    taskENTER_CRITICAL();
-    std::memcpy(shadow_ + first, values, count * sizeof(float));
-    taskEXIT_CRITICAL();
+    {
+        platform::CriticalGuard guard;
+        std::memcpy(shadow_ + first, values, count * sizeof(float));
+    }
 
     return true;
 }
@@ -102,9 +102,10 @@ bool Vofa<ChannelCount>::try_send()
     }
 
     // 与各任务的通道更新互斥，取得完整发送快照。
-    taskENTER_CRITICAL();
-    std::memcpy(frame_.data, shadow_, sizeof(shadow_));
-    taskEXIT_CRITICAL();
+    {
+        platform::CriticalGuard guard;
+        std::memcpy(frame_.data, shadow_, sizeof(shadow_));
+    }
 
     if (!uart_->transmitDma(
             reinterpret_cast<const uint8_t*>(&frame_),
@@ -209,7 +210,7 @@ bool Vofa<ChannelCount>::takeCommand(CommandId id, float& value)
     if (id >= command_count_)
         return false;
 
-    taskENTER_CRITICAL();
+    platform::CriticalGuard guard;
 
     auto& command = commands_[id];
     const bool available = command.pending;
@@ -219,8 +220,6 @@ bool Vofa<ChannelCount>::takeCommand(CommandId id, float& value)
         value = command.value;
         command.pending = false;
     }
-
-    taskEXIT_CRITICAL();
 
     return available;
 }
@@ -269,10 +268,11 @@ bool Vofa<ChannelCount>::parseCommand()
         return false;
 
     // 查找和数值转换已经完成，仅保护结果的发布。
-    taskENTER_CRITICAL();
-    commands_[id].value = value;
-    commands_[id].pending = true;
-    taskEXIT_CRITICAL();
+    {
+        platform::CriticalGuard guard;
+        commands_[id].value = value;
+        commands_[id].pending = true;
+    }
 
     return true;
 }

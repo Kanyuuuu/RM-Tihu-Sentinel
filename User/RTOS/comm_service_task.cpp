@@ -1,80 +1,47 @@
 #include "User/RTOS/comm_service_task.hpp"
 
-#include "FreeRTOS.h"
-#include "queue.h"
 #include "cmsis_os.h"
 
 #include "User/BSP/bsp_uart.hpp"
 #include "User/Device/DR16.hpp"
 #include "User/Module/chassis_remote.hpp"
+#include "User/Platform/sync.hpp"
 
 #include <optional>
-#include <atomic>
 
 namespace
 {
-StaticQueue_t chassis_queue_control{};
-uint8_t chassis_queue_storage[sizeof(ChassisCommand)]{};
-std::atomic<QueueHandle_t> chassis_mailbox{nullptr};
-
-StaticQueue_t gimbal_queue_control{};
-uint8_t gimbal_queue_storage[sizeof(GimbalCommand)]{};
-std::atomic<QueueHandle_t> gimbal_mailbox{nullptr};
-
-StaticQueue_t shooter_queue_control{};
-uint8_t shooter_queue_storage[sizeof(ShooterCommand)]{};
-std::atomic<QueueHandle_t> shooter_mailbox{nullptr};
+platform::LatestValue<ChassisCommand> chassis_mailbox;
+platform::LatestValue<GimbalCommand> gimbal_mailbox;
+platform::LatestValue<ShooterCommand> shooter_mailbox;
 }
 
 bool takeChassisCommand(ChassisCommand& command)
 {
-    const auto queue = chassis_mailbox.load(std::memory_order_acquire);
-    return queue != nullptr && xQueueReceive(queue, &command, 0) == pdPASS;
+    return chassis_mailbox.take(command);
 }
 
 bool peekGimbalCommand(GimbalCommand& command)
 {
-    const auto queue = gimbal_mailbox.load(std::memory_order_acquire);
-    return queue != nullptr && xQueuePeek(queue, &command, 0) == pdPASS;
+    return gimbal_mailbox.peek(command);
 }
 
 bool peekShooterCommand(ShooterCommand& command)
 {
-    const auto queue = shooter_mailbox.load(std::memory_order_acquire);
-    return queue != nullptr && xQueuePeek(queue, &command, 0) == pdPASS;
+    return shooter_mailbox.peek(command);
 }
 
 extern "C" void Comm_Service_Task(void* argument)
 {
     (void)argument;
 
-    const auto chassis_queue = xQueueCreateStatic(
-        1, sizeof(ChassisCommand),
-        chassis_queue_storage, &chassis_queue_control);
-
-    const auto gimbal_queue = xQueueCreateStatic(
-        1, sizeof(GimbalCommand),
-        gimbal_queue_storage, &gimbal_queue_control);
-
-    const auto shooter_queue = xQueueCreateStatic(
-        1, sizeof(ShooterCommand),
-        shooter_queue_storage, &shooter_queue_control);
-
-    configASSERT(chassis_queue != nullptr);
-    configASSERT(gimbal_queue != nullptr);
-    configASSERT(shooter_queue != nullptr);
-
     ChassisCommand chassis_command{};
     GimbalCommand gimbal_command{};
     ShooterCommand shooter_command{};
 
     // 底盘邮箱从空开始，收到有效遥控帧后再发布。
-    xQueueOverwrite(gimbal_queue, &gimbal_command);
-    xQueueOverwrite(shooter_queue, &shooter_command);
-
-    chassis_mailbox.store(chassis_queue, std::memory_order_release);
-    gimbal_mailbox.store(gimbal_queue, std::memory_order_release);
-    shooter_mailbox.store(shooter_queue, std::memory_order_release);
+    gimbal_mailbox.publish(gimbal_command);
+    shooter_mailbox.publish(shooter_command);
 
     const bool rx_started = uart3().startReceive();
     configASSERT(rx_started);
@@ -100,7 +67,7 @@ extern "C" void Comm_Service_Task(void* argument)
         {
             chassis_command = chassis_remote::makeCommand(
                 dr16.getNormalizedRC(), latest_rx_ms.value());
-            xQueueOverwrite(chassis_queue, &chassis_command);
+            chassis_mailbox.publish(chassis_command);
         }
 
         // 云台和发射的映射尚未实现，每周期明确输出失能。
@@ -112,8 +79,8 @@ extern "C" void Comm_Service_Task(void* argument)
         shooter_command.received_at_ms =
             chassis_command.received_at_ms;
 
-        xQueueOverwrite(gimbal_queue, &gimbal_command);
-        xQueueOverwrite(shooter_queue, &shooter_command);
+        gimbal_mailbox.publish(gimbal_command);
+        shooter_mailbox.publish(shooter_command);
 
         wake_tick += period_ticks;
 

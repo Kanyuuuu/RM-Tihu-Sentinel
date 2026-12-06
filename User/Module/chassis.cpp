@@ -1,7 +1,6 @@
 #include "chassis.hpp"
 
 #include "main.h"
-#include "tim.h"
 
 #include <algorithm>
 #include <cmath>
@@ -131,7 +130,7 @@ void Chassis::resetControl()
 {
     control_velocity_ = {};
     // 恢复运行时重新建立闭环时间基准。
-    control_time_ready_ = false;
+    control_timer_.reset();
 
     for (auto& module : modules_)
     {
@@ -191,7 +190,7 @@ Chassis::Currents Chassis::runControlCycle(
     auto& wheel = modules_[i];
     const bool permitted = command_fresh && command.enabled &&
                            command.mode == ChassisMode::Independent;
-    const float dt_s = controlDt();
+    const float dt_s = control_timer_.step();
 
 #if CHASSIS_SPEED_TUNING
     const auto result = motor_speed_debug::update(
@@ -244,7 +243,7 @@ Chassis::Currents Chassis::runChassisControl(
         return {};
     }
 
-    const float dt_s = controlDt();
+    const float dt_s = control_timer_.step();
     if (mode_ == ChassisMode::Spin)
     {
         if (previous_mode != ChassisMode::Spin)
@@ -279,27 +278,6 @@ Chassis::Currents Chassis::runChassisControl(
     return currents;
 }
 #endif
-
-float Chassis::controlDt()
-{
-    constexpr uint32_t timeout_ticks =
-        chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS * TIM2_COUNTER_HZ / 1000U;
-
-    const uint32_t now_tick = __HAL_TIM_GET_COUNTER(&htim2);
-    const uint32_t elapsed_ticks = now_tick - last_control_tick_;
-    last_control_tick_ = now_tick;
-
-    if (!control_time_ready_)
-    {
-        control_time_ready_ = true;
-        return 0.0f;
-    }
-
-    if (elapsed_ticks >= timeout_ticks)
-        return 0.0f;
-
-    return static_cast<float>(elapsed_ticks) / TIM2_COUNTER_HZ;
-}
 
 ChassisOutputResult Chassis::sendOutput(const Currents& currents)
 {

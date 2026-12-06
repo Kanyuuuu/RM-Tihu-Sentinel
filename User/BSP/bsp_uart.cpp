@@ -1,6 +1,6 @@
 #include "User/BSP/bsp_uart.hpp"
+#include "User/Platform/sync.hpp"
 
-#include "task.h"
 #include "usart.h"
 
 namespace
@@ -128,15 +128,10 @@ bool BspUart::transmitDma(
     }
 
     // 只保护短暂的启动过程，不等待发送完成。
-    taskENTER_CRITICAL();
+    platform::CriticalGuard guard;
 
-    const bool started =
-        !txBusy() &&
-        HAL_UART_Transmit_DMA(huart_, data, length) == HAL_OK;
-
-    taskEXIT_CRITICAL();
-
-    return started;
+    return !txBusy() &&
+           HAL_UART_Transmit_DMA(huart_, data, length) == HAL_OK;
 }
 
 bool BspUart::startReceive()
@@ -162,23 +157,19 @@ bool BspUart::startReceive()
         configASSERT(rx_queue_ != nullptr);
     }
 
-    taskENTER_CRITICAL();
-
-    bool started = false;
+    platform::CriticalGuard guard;
 
     if (huart_->RxState == HAL_UART_STATE_BUSY_RX)
     {
-        started = true;
+        return true;
     }
-    else if (huart_->RxState == HAL_UART_STATE_READY &&
-             huart_->hdmarx->State == HAL_DMA_STATE_READY)
+    if (huart_->RxState == HAL_UART_STATE_READY &&
+        huart_->hdmarx->State == HAL_DMA_STATE_READY)
     {
-        started = startDma();
+        return startDma();
     }
 
-    taskEXIT_CRITICAL();
-
-    return started;
+    return false;
 }
 
 bool BspUart::receive(RxData& data, TickType_t wait_ticks)
@@ -190,15 +181,15 @@ bool BspUart::receive(RxData& data, TickType_t wait_ticks)
 
     // 如果上一次启动失败，在任务中重试。
     // 同时检查 DMA，避免它尚在错误中止过程中。
-    taskENTER_CRITICAL();
-
-    if (huart_->RxState == HAL_UART_STATE_READY &&
-        huart_->hdmarx->State == HAL_DMA_STATE_READY)
     {
-        startDma();
-    }
+        platform::CriticalGuard guard;
 
-    taskEXIT_CRITICAL();
+        if (huart_->RxState == HAL_UART_STATE_READY &&
+            huart_->hdmarx->State == HAL_DMA_STATE_READY)
+        {
+            startDma();
+        }
+    }
 
     return xQueueReceive(
         rx_queue_,
