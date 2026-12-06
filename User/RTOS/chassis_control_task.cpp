@@ -3,6 +3,7 @@
 #include "cmsis_os.h"
 #include "main.h"
 
+#include "User/App/board.hpp"
 #include "User/Module/chassis.hpp"
 #include "User/RTOS/imu_task.hpp"
 #ifdef CHASSIS_MOTION_TRACE
@@ -10,14 +11,30 @@
 #endif
 #include "User/RTOS/comm_service_task.hpp"
 
-static Chassis chassis;
+namespace
+{
+BspCan& busOf(chassis_config::modules::CanBus bus)
+{
+    return bus == chassis_config::modules::CanBus::Can1 ? board::can1() : board::can2();
+}
+
+Chassis chassis{
+    busOf(chassis_config::modules::STEERING_BUS),
+    busOf(chassis_config::modules::DRIVE_BUS),
+    chassis_config::modules::MODULES
+};
+}
 static volatile uint32_t chassis_no_delay_count = 0;
 
 extern "C" void Chassis_Control_Task(void* argument)
 {
     (void)argument;
     // 初始化时明确绑定各电机的接收 mailbox。
-    chassis.init();
+    if (!chassis.init())
+    {
+        Error_Handler();
+        return;
+    }
 
     constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(chassis_config::timing::CONTROL_PERIOD_MS);
     static_assert(PERIOD_TICKS > 0);

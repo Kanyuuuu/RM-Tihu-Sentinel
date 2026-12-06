@@ -1,5 +1,5 @@
 #pragma once
-#include "User/Module/Vofa.hpp"
+#include "User/App/board.hpp"
 #include "User/Module/chassis.hpp"
 #include <limits>
 
@@ -19,5 +19,5 @@ inline void publishChassisMotion(const ChassisStatus& status, const HeadingSampl
         imu_ok ? 1.0f : 0.0f,                // CH6 IMU 有效
         wheel.has_value() ? 1.0f : 0.0f,     // CH7 四轮反馈有效
     };
-    vofa.setChannels(0, channels);
+    board::vofa().setChannels(0, channels);
 }

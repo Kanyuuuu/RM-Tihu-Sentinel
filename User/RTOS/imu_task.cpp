@@ -1,17 +1,15 @@
 #include "cmsis_os.h"
 #include "imu_task.hpp"
 
-#include "User/BSP/bsp_imu_heater.hpp"
-
+#include "User/App/board.hpp"
 #include "User/Module/IMU.hpp"
-#include "User/Module/Vofa.hpp"
 #include "User/Platform/sync.hpp"
 #include "User/Platform/time.hpp"
 
 static constexpr float TARGET_TEMP_C = 40.0f;
 static constexpr float RAD_TO_DEG = 57.2957795f;
 
-static IMU imu_module{bmi088(), setImuHeaterDuty};
+static IMU imu_module{board::imuSensor(), board::setImuHeaterDuty};
 
 namespace
 {
@@ -32,11 +30,11 @@ extern "C" void IMU_Task(void* argument)
     BMI088::InitResult imu_init_result =
         BMI088::InitResult::AccelSpiError;
 
-    imu_init_result = bmi088().init();
+    imu_init_result = board::imuSensor().init();
 
     if (imu_init_result != BMI088::InitResult::Ok)
     {
-        setImuHeaterDuty(0.0f);
+        board::setImuHeaterDuty(0.0f);
 
         for (;;)
         {

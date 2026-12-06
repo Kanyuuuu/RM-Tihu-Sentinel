@@ -1,7 +1,7 @@
 #include "User/Debug/steering_angle_debug.hpp"
 #include "motor_tuning_sample.hpp"
+#include "User/App/board.hpp"
 #include "User/Module/SwerveModule.hpp"
-#include "User/Module/Vofa.hpp"
 
 #include <cmath>
 #include <numbers>
@@ -26,7 +26,7 @@ void readGains(SwerveModule& wheel)
     float kp = pid.kp, ki = pid.ki, kd = pid.kd;
     auto read = [](const char* name, float& gain) {
         float value;
-        if (vofa.takeCommand(name, value) && std::isfinite(value) && value >= 0.0f)
+        if (board::vofa().takeCommand(name, value) && std::isfinite(value) && value >= 0.0f)
             gain = value;
     };
     read("steer.angle.kp", kp);
@@ -44,7 +44,7 @@ void registerCommands()
     };
     for (const char* name : names)
     {
-        const auto id = vofa.registerCommand(name);
+        const auto id = board::vofa().registerCommand(name);
         configASSERT(id != Vofa::INVALID_COMMAND);
     }
 }

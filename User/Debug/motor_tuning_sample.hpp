@@ -1,9 +1,9 @@
 #pragma once
 
 #include <iterator>
+#include "User/App/board.hpp"
 #include "User/Control/pid.hpp"
 #include "User/Debug/tuning_input.hpp"
-#include "User/Module/Vofa.hpp"
 
 struct MotorTuningSample
 {
@@ -34,5 +34,5 @@ inline void publishMotorTuning(const MotorTuningSample& sample, const PID& pid)
         sample.online ? 1.0f : 0.0f                  // CH11
     };
     static_assert(std::size(channels) == Vofa::CHANNEL_COUNT);
-    vofa.setChannels(0, channels);
+    board::vofa().setChannels(0, channels);
 }

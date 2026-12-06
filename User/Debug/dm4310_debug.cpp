@@ -1,10 +1,9 @@
 #include "User/App/app_entry.h"
+#include "User/App/board.hpp"
 #include "cmsis_os.h"
-#include "tim.h"
+#include "main.h"
 #include "User/Config/dm4310_debug_config.hpp"
 #include "User/Debug/motor_tuning_sample.hpp"
-#include "User/Device/DR16.hpp"
-#include "User/RTOS/vofa_task.hpp"
 
 #include <cstdint>
 #include <numbers>
@@ -42,9 +41,9 @@ void readRemote()
 {
     static std::optional<uint32_t> last_rx_ms;
     BspUart::RxData data{};
-    for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH && uart3().receive(data); ++i)
+    for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH && board::remoteUart().receive(data); ++i)
     {
-        if (dr16.parse(data.data, data.length))
+        if (board::remote().parse(data.data, data.length))
             last_rx_ms = data.received_at_ms;
     }
     if (last_rx_ms && HAL_GetTick() - *last_rx_ms >= REMOTE_TIMEOUT_MS)
@@ -120,7 +119,7 @@ void controlCycle(BspCan& can, CanRxSlot& slot)
     readRemote();
     updateGains();
 
-    const auto& rc = dr16.getNormalizedRC();
+    const auto& rc = board::remote().getNormalizedRC();
     const auto input = tuning_input::read(names.rpm, rc.right_y * MAX_RPM);
     const uint8_t status = dm4310_watch.status;
     const bool online = status != 0xFF && HAL_GetTick() - dm4310_watch.last_rx_ms <= FEEDBACK_TIMEOUT_MS;
@@ -164,10 +163,8 @@ void controlCycle(BspCan& can, CanRxSlot& slot)
 
 void appSetup()
 {
-    // FreeRTOS 的运行时间统计使用 TIM2。
-    if (HAL_TIM_Base_Start(&htim2) != HAL_OK || BspCan::startBuses() != BspCan::StartResult::Ok)
+    if (!board::initBasePeripherals())
         Error_Handler();
-    initVofaUart();
     tuning_input::registerCommand(dm4310_debug_config::DEFAULT_INPUT_SOURCE);
     tuning_input::registerSpeedCommands(names);
 }
@@ -175,12 +172,12 @@ void appSetup()
 extern "C" void Chassis_Control_Task(void*)
 {
     using namespace dm4310_debug_config;
-    BspCan& can = bus();
+    BspCan& can = BUS == chassis_config::modules::CanBus::Can1 ? board::can1() : board::can2();
     CanRxSlot* slot = can.openMailbox(motor.feedbackId());
     dm4310_watch.ready = slot != nullptr && motor.validConfig();
     if (!dm4310_watch.ready)
         osThreadExit();
-    if (!uart3().startReceive())
+    if (!board::remoteUart().startReceive())
         Error_Handler();
 
     constexpr uint32_t period_ticks = pdMS_TO_TICKS(PERIOD_MS);

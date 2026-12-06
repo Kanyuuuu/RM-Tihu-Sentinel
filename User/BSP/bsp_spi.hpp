@@ -36,7 +36,3 @@ private:
 };
 
 
-extern SpiDevice accel_spi;
-extern SpiDevice gyro_spi;
-
-

@@ -2,8 +2,7 @@
 
 #include "cmsis_os.h"
 
-#include "User/BSP/bsp_uart.hpp"
-#include "User/Device/DR16.hpp"
+#include "User/App/board.hpp"
 #include "User/Module/chassis_remote.hpp"
 #include "User/Platform/sync.hpp"
 
@@ -43,7 +42,7 @@ extern "C" void Comm_Service_Task(void* argument)
     gimbal_mailbox.publish(gimbal_command);
     shooter_mailbox.publish(shooter_command);
 
-    const bool rx_started = uart3().startReceive();
+    const bool rx_started = board::remoteUart().startReceive();
     configASSERT(rx_started);
 
     constexpr uint32_t period_ticks = pdMS_TO_TICKS(5);
@@ -58,15 +57,15 @@ extern "C" void Comm_Service_Task(void* argument)
         std::optional<uint32_t> latest_rx_ms;
         for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH; ++i)
         {
-            if (!uart3().receive(data, 0))
+            if (!board::remoteUart().receive(data, 0))
                 break;
-            if (dr16.parse(data.data, data.length))
+            if (board::remote().parse(data.data, data.length))
                 latest_rx_ms = data.received_at_ms;
         }
         if (latest_rx_ms.has_value())
         {
             chassis_command = chassis_remote::makeCommand(
-                dr16.getNormalizedRC(), latest_rx_ms.value());
+                board::remote().getNormalizedRC(), latest_rx_ms.value());
             chassis_mailbox.publish(chassis_command);
         }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include "User/Algorithm/swerve_kinematics.hpp"
 #include "User/Control/pid.hpp"
@@ -51,7 +52,7 @@ inline constexpr CanBus STEERING_BUS = CanBus::Can1;
 // 索引固定为左前、右前、右后、左后。
 // ID 是通信地址，不由索引推算。
 // 零位、方向目前都是占位值，后续按实物标定。
-inline constexpr SwerveModuleConfig MODULES[4] = {
+inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
     // 0：左前
     {
         .position = {+geometry::HALF_LENGTH_M, +geometry::HALF_WIDTH_M},
@@ -91,7 +92,7 @@ inline constexpr SwerveModuleConfig MODULES[4] = {
         .steering_direction = +1,
         .drive_direction = +1
     }
-};
+}};
 }
 
 namespace control

@@ -89,5 +89,3 @@ public:
         return (key_data.v & key) != 0;
     }
 };
-
-extern DR16Receiver dr16;

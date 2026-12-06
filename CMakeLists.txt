@@ -57,7 +57,6 @@ add_library(robot_core OBJECT
     User/BSP/bsp_uart.cpp
     User/BSP/bsp_spi.cpp
     User/BSP/bsp_i2c.cpp
-    User/BSP/bsp_imu_heater.cpp
 
     User/Device/DM4310.cpp
     User/Device/GM6020.cpp
@@ -79,8 +78,9 @@ add_library(robot_core OBJECT
 target_include_directories(robot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(robot_core PUBLIC stm32cubemx)
 
-# 三个 App 共用的 VOFA 任务
+# 三个 App 共用的板级装配与 VOFA 任务
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    User/App/board.cpp
     User/RTOS/vofa_task.cpp
 )
 

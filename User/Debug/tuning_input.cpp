@@ -1,5 +1,5 @@
 #include "tuning_input.hpp"
-#include "User/Module/Vofa.hpp"
+#include "User/App/board.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -13,7 +13,7 @@ Source source = Source::Vofa;
 void registerCommand(Source initial_source)
 {
     source = initial_source;
-    const auto id = vofa.registerCommand("tune.source");
+    const auto id = board::vofa().registerCommand("tune.source");
     configASSERT(id != Vofa::INVALID_COMMAND);
 }
 
@@ -21,7 +21,7 @@ Input read(const char* target_name, float remote_target)
 {
     const Source previous = source;
     float value;
-    if (vofa.takeCommand("tune.source", value))
+    if (board::vofa().takeCommand("tune.source", value))
     {
         if (value == 0.0f)
             source = Source::Vofa;
@@ -30,7 +30,7 @@ Input read(const char* target_name, float remote_target)
     }
 
     const bool changed = source != previous;
-    const bool received = vofa.takeCommand(target_name, value);
+    const bool received = board::vofa().takeCommand(target_name, value);
 
     if (source == Source::Remote)
         return {source, changed, remote_target};
@@ -44,7 +44,7 @@ void registerSpeedCommands(const SpeedCommands& names)
 {
     for (const char* name : {names.kp, names.ki, names.kd, names.rpm, "enable"})
     {
-        const auto id = vofa.registerCommand(name);
+        const auto id = board::vofa().registerCommand(name);
         configASSERT(id != Vofa::INVALID_COMMAND);
     }
 }
@@ -52,14 +52,14 @@ void registerSpeedCommands(const SpeedCommands& names)
 float readGain(const char* name, float current)
 {
     float value;
-    return vofa.takeCommand(name, value) && std::isfinite(value) && value >= 0.0f ? value : current;
+    return board::vofa().takeCommand(name, value) && std::isfinite(value) && value >= 0.0f ? value : current;
 }
 
 SpeedRequest readSpeedRequest(const Input& input, bool permitted, float limit_rpm,
                               SpeedRequest previous)
 {
     float enable;
-    const bool has_enable = vofa.takeCommand("enable", enable);
+    const bool has_enable = board::vofa().takeCommand("enable", enable);
     if (!permitted)
         return {};
     if (input.source == Source::Remote)

@@ -54,8 +54,13 @@ public:
     using WheelTargets = std::array<SwerveWheelTarget, 4>;
     using Currents = std::array<WheelCurrent, 4>;
 
-    // 初始化：绑定各舵轮模块的反馈接收槽位。
-    void init();
+    // 通过构造函数显式注入依赖：转向总线、驱动总线和四轮配置（配置须比底盘对象活得更久）。
+    Chassis(BspCan& steering_bus,
+            BspCan& drive_bus,
+            const std::array<SwerveModuleConfig, 4>& module_configs);
+
+    // 初始化：绑定各舵轮模块的反馈接收槽位。失败返回 false，由调用方决定错误处理。
+    [[nodiscard]] bool init();
 
     // 读取并更新电机反馈。
     void updateFeedback();
@@ -82,14 +87,13 @@ private:
     // 复位控制器、目标和计时基准。
     void resetControl();
 
+    // 外部依赖：由装配层/任务通过构造函数注入。
+    BspCan& steering_bus_;
+    BspCan& drive_bus_;
+
     // 拥有的对象：四个舵轮模块。
     // 顺序固定为左前、右前、右后、左后。
-    SwerveModule modules_[4] = {
-        SwerveModule{chassis_config::modules::MODULES[0]},
-        SwerveModule{chassis_config::modules::MODULES[1]},
-        SwerveModule{chassis_config::modules::MODULES[2]},
-        SwerveModule{chassis_config::modules::MODULES[3]}
-    };
+    SwerveModule modules_[4];
 
     // 本拍控制采用的模式和整车速度。
     float entry_yaw_rad_{};

@@ -1,5 +1,4 @@
 #include "bsp_spi.hpp"
-#include "spi.h"
 
 
 SpiDevice::SpiDevice(SPI_HandleTypeDef& spi,
@@ -47,7 +46,4 @@ HAL_StatusTypeDef SpiDevice::transfer(const uint8_t* tx,
 
     return status;
 }
-
-SpiDevice accel_spi(hspi1, GPIOA, GPIO_PIN_4);
-SpiDevice gyro_spi(hspi1, GPIOB, GPIO_PIN_0);
 

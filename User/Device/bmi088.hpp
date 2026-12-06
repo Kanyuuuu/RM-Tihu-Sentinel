@@ -85,5 +85,3 @@ private:
     float temperature_c_ = 0.0f;
     bool temperature_valid_ = false;
 };
-
-BMI088& bmi088();

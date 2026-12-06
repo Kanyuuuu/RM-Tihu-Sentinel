@@ -341,9 +341,3 @@ BMI088::InitResult BMI088::init()
 
     return InitResult::Ok;
 }
-
-BMI088& bmi088()
-{
-    static BMI088 instance(accel_spi, gyro_spi);
-    return instance;
-}

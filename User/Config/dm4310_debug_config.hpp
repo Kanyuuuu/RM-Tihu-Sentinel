@@ -1,12 +1,13 @@
 #pragma once
 
+#include "User/Config/chassis_config.hpp"
 #include "User/Control/pid.hpp"
 #include "User/Debug/tuning_input.hpp"
 #include "User/Device/DM4310.hpp"
 
 namespace dm4310_debug_config
 {
-inline BspCan& bus() { return can1(); }
+inline constexpr auto BUS = chassis_config::modules::CanBus::Can1;
 inline constexpr auto DEFAULT_INPUT_SOURCE = tuning_input::Source::Remote;
 
 // 与达妙调试助手中的 CAN ID、Master ID、控制模式和映射量程一致。

@@ -260,6 +260,3 @@ bool Vofa::parseCommand()
 
     return true;
 }
-
-// 全局对象。
-Vofa vofa;

@@ -114,5 +114,3 @@ bool DR16Receiver::parse(const uint8_t* data, uint16_t length)
 
     return true;
 }
-
-DR16Receiver dr16;

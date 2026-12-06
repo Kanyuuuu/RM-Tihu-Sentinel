@@ -1,8 +1,8 @@
 #include "drive_angle_debug.hpp"
 #include "motor_tuning_sample.hpp"
+#include "User/App/board.hpp"
 #include "User/Config/chassis_config.hpp"
 #include "User/Module/SwerveModule.hpp"
-#include "User/Module/Vofa.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -48,7 +48,7 @@ void readGains()
     auto read = [&](const char* name, float& gain)
     {
         float value;
-        if (vofa.takeCommand(name, value) && std::isfinite(value) &&
+        if (board::vofa().takeCommand(name, value) && std::isfinite(value) &&
             value >= 0.0f && value != gain)
         {
             gain = value;
@@ -108,7 +108,7 @@ void registerCommands()
     };
     for (const char* name : names)
     {
-        const auto id = vofa.registerCommand(name);
+        const auto id = board::vofa().registerCommand(name);
         configASSERT(id != Vofa::INVALID_COMMAND);
     }
 }

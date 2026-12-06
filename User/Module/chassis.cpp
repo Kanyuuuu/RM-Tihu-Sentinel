@@ -1,7 +1,5 @@
 #include "chassis.hpp"
 
-#include "main.h"
-
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -69,26 +67,33 @@ static_assert(supportedMotorAddresses(), "Motor ID or CAN standard ID is invalid
 static_assert(fitsRxMailboxCapacity(), "Too many motors assigned to a single CAN bus");
 static_assert(uniqueFeedbackAddresses(), "Duplicate motor feedback ID on the same CAN bus");
 static_assert(oneCommandGroupPerAxis(), "Each axis must fit in a single CAN command frame");
+}
 
-BspCan& chassisBus(CanBus bus)
+Chassis::Chassis(BspCan& steering_bus,
+                 BspCan& drive_bus,
+                 const std::array<SwerveModuleConfig, 4>& module_configs)
+    : steering_bus_(steering_bus),
+      drive_bus_(drive_bus),
+      modules_{
+          SwerveModule{module_configs[0]},
+          SwerveModule{module_configs[1]},
+          SwerveModule{module_configs[2]},
+          SwerveModule{module_configs[3]}
+      }
 {
-    return bus == CanBus::Can1 ? can1() : can2();
-}
 }
 
-void Chassis::init()
+bool Chassis::init()
 {
     for (auto& module : modules_)
     {
-        if (!module.bindFeedbackMailboxes(
-                chassisBus(chassis_config::modules::STEERING_BUS),
-                chassisBus(chassis_config::modules::DRIVE_BUS)))
+        if (!module.bindFeedbackMailboxes(steering_bus_, drive_bus_))
         {
             // 电机配置与 mailbox 配置不匹配。
-            Error_Handler();
-            return;
+            return false;
         }
     }
+    return true;
 }
 
 void Chassis::updateFeedback()
@@ -259,8 +264,8 @@ ChassisOutputResult Chassis::sendOutput(const Currents& currents)
     }
 
     // 两次发送分别执行，不能用短路表达式跳过第二次。
-    output.drive_submitted = chassisBus(chassis_config::modules::DRIVE_BUS).sendFrame(drive_frame);
-    output.steering_submitted = chassisBus(chassis_config::modules::STEERING_BUS).sendFrame(steering_frame);
+    output.drive_submitted = drive_bus_.sendFrame(drive_frame);
+    output.steering_submitted = steering_bus_.sendFrame(steering_frame);
 
     if (!output.drive_submitted)
         ++drive_submit_failures_;

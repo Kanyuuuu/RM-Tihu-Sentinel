@@ -131,5 +131,3 @@ private:
     // 发送状态：发送任务与 UART 回调共同维护。
     std::atomic<bool> tx_busy_{false};
 };
-
-extern Vofa vofa;

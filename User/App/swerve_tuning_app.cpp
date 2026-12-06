@@ -1,4 +1,5 @@
 #include "User/App/app_entry.h"
+#include "User/App/board.hpp"
 
 #include <cstdint>
 #include <iterator>
@@ -6,20 +7,15 @@
 
 #include "cmsis_os.h"
 #include "main.h"
-#include "tim.h"
 
-#include "User/BSP/bsp_can.hpp"
-#include "User/BSP/bsp_uart.hpp"
 #include "User/Config/chassis_config.hpp"
 #include "User/Debug/clock_input.hpp"
 #include "User/Debug/drive_angle_debug.hpp"
 #include "User/Debug/motor_speed_debug.hpp"
 #include "User/Debug/steering_angle_debug.hpp"
 #include "User/Debug/tuning_input.hpp"
-#include "User/Device/DR16.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Platform/time.hpp"
-#include "User/RTOS/vofa_task.hpp"
 
 #define SWERVE_TUNING_DRIVE_SPEED    1
 #define SWERVE_TUNING_STEERING_SPEED 2
@@ -36,7 +32,7 @@ using namespace chassis_config::modules;
 
 BspCan& busOf(CanBus bus)
 {
-    return bus == CanBus::Can1 ? can1() : can2();
+    return bus == CanBus::Can1 ? board::can1() : board::can2();
 }
 
 static_assert(chassis_config::tuning::MODULE_INDEX < std::size(MODULES));
@@ -47,14 +43,12 @@ platform::DeltaTimer control_timer{chassis_config::timing::CONTROL_INTERVAL_TIME
 
 void appSetup()
 {
-    if (HAL_TIM_Base_Start(&htim2) != HAL_OK ||
-        BspCan::startBuses() != BspCan::StartResult::Ok)
+    if (!board::initBasePeripherals())
     {
         Error_Handler();
         return;
     }
 
-    initVofaUart();
     tuning_input::registerCommand();
 
 #if SWERVE_TUNING_MODE == SWERVE_TUNING_DRIVE_SPEED
@@ -80,7 +74,7 @@ extern "C" void Chassis_Control_Task(void* argument)
         return;
     }
 
-    const bool rx_started = uart3().startReceive();
+    const bool rx_started = board::remoteUart().startReceive();
     configASSERT(rx_started);
 
     constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(chassis_config::timing::CONTROL_PERIOD_MS);
@@ -92,9 +86,9 @@ extern "C" void Chassis_Control_Task(void* argument)
 
     for (;;)
     {
-        for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH && uart3().receive(uart_rx, 0); ++i)
+        for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH && board::remoteUart().receive(uart_rx, 0); ++i)
         {
-            if (dr16.parse(uart_rx.data, uart_rx.length))
+            if (board::remote().parse(uart_rx.data, uart_rx.length))
             {
                 last_rc_rx_ms = uart_rx.received_at_ms;
             }
@@ -109,7 +103,7 @@ extern "C" void Chassis_Control_Task(void* argument)
             last_rc_rx_ms.reset();
         }
 
-        const auto& rc = dr16.getNormalizedRC();
+        const auto& rc = board::remote().getNormalizedRC();
         const bool permitted = last_rc_rx_ms.has_value() && rc.s2 == DR16Receiver::SW_MID;
         const float dt_s = control_timer.step();
 
