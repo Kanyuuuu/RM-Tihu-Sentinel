@@ -1,10 +1,6 @@
-#include "User/Config/chassis_build.hpp"
-#include "User/Config/chassis_config.hpp"
-
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
-
 #include "drive_angle_debug.hpp"
 #include "motor_tuning_sample.hpp"
+#include "User/Config/chassis_config.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/Vofa.hpp"
 
@@ -196,4 +192,3 @@ MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
     return result;
 }
 }
-#endif

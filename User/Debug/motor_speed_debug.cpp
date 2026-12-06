@@ -1,65 +1,69 @@
 #include "motor_speed_debug.hpp"
 
-#include "User/Config/chassis_build.hpp"
-#include "User/Config/chassis_config.hpp"
-
-#if CHASSIS_SPEED_TUNING
-
-#include "motor_tuning_sample.hpp"
 #include <algorithm>
 #include <cmath>
+
+#include "User/Config/chassis_config.hpp"
+#include "User/Debug/motor_tuning_sample.hpp"
 #include "User/Module/SwerveModule.hpp"
-
-namespace
-{
-constexpr bool drive_test = CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED;
-constexpr float limit_rpm = drive_test ? chassis_config::tuning::DRIVE_MAX_ROTOR_RPM
-                                       : chassis_config::tuning::STEERING_MAX_ROTOR_RPM;
-static_assert(limit_rpm > 0.0f);
-
-constexpr auto names = drive_test ? tuning_input::DRIVE_SPEED : tuning_input::STEER_SPEED;
-}
 
 namespace motor_speed_debug
 {
-
-void registerCommands()
-{
-    tuning_input::registerSpeedCommands(names);
-}
-
 namespace
 {
-void updateSpeedGains(SwerveModule& module)
+static_assert(chassis_config::tuning::DRIVE_MAX_ROTOR_RPM > 0.0f);
+static_assert(chassis_config::tuning::STEERING_MAX_ROTOR_RPM > 0.0f);
+
+const tuning_input::SpeedCommands& commandNames(Axis axis)
 {
-    const auto& pid = drive_test ? module.driveSpeedPid() : module.steeringSpeedPid();
+    return axis == Axis::Drive ? tuning_input::DRIVE_SPEED : tuning_input::STEER_SPEED;
+}
+
+float speedLimitRpm(Axis axis)
+{
+    return axis == Axis::Drive ? chassis_config::tuning::DRIVE_MAX_ROTOR_RPM
+                               : chassis_config::tuning::STEERING_MAX_ROTOR_RPM;
+}
+
+void updateSpeedGains(Axis axis, SwerveModule& module)
+{
+    const auto& names = commandNames(axis);
+    const auto& pid = axis == Axis::Drive ? module.driveSpeedPid() : module.steeringSpeedPid();
     const float kp = tuning_input::readGain(names.kp, pid.kp);
     const float ki = tuning_input::readGain(names.ki, pid.ki);
     const float kd = tuning_input::readGain(names.kd, pid.kd);
 
     // 模块负责最终校验；参数不变时不会复位 PID。
-    if constexpr (drive_test)
+    if (axis == Axis::Drive)
         (void)module.setDriveSpeedGains(kp, ki, kd);
     else
         (void)module.setSteeringSpeedGains(kp, ki, kd);
 }
-
 }
 
-MotorTestResult update(SwerveModule& wheel, bool permitted, float stick,
-                      float dt_s, uint32_t now_ms)
+void registerCommands(Axis axis)
 {
+    tuning_input::registerSpeedCommands(commandNames(axis));
+}
+
+MotorTestResult update(Axis axis, SwerveModule& wheel, bool permitted, float stick,
+                       float dt_s, uint32_t now_ms)
+{
+    const bool drive_test = axis == Axis::Drive;
+    const float limit_rpm = speedLimitRpm(axis);
+    const auto& names = commandNames(axis);
+
     const bool online = drive_test ? wheel.isDriveOnline(now_ms) : wheel.isSteeringOnline(now_ms);
     const float stick_rpm = std::isfinite(stick) ? std::clamp(stick, -1.0f, 1.0f) * limit_rpm : 0.0f;
     const auto input = tuning_input::read(names.rpm, stick_rpm);
     static tuning_input::SpeedRequest request{};
     request = tuning_input::readSpeedRequest(input, permitted && online, limit_rpm, request);
-    updateSpeedGains(wheel);
+    updateSpeedGains(axis, wheel);
 
     int16_t current = 0;
     if (request.enabled)
     {
-        if constexpr (drive_test)
+        if (drive_test)
             current = wheel.updateDriveSpeedControl(request.rpm, dt_s, now_ms);
         else
             current = wheel.updateSteeringSpeedControl(request.rpm, dt_s, now_ms);
@@ -85,5 +89,3 @@ MotorTestResult update(SwerveModule& wheel, bool permitted, float stick,
     return result;
 }
 }
-
-#endif

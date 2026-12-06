@@ -31,7 +31,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
-#include "App.h"
+#include "User/App/app_entry.h"
 
 /* USER CODE END Includes */
 
@@ -110,7 +110,7 @@ int main(void)
   MX_TIM10_Init();
   /* USER CODE BEGIN 2 */
   
-  setup();
+  appSetup();
 
   /* USER CODE END 2 */
 

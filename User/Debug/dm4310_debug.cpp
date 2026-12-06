@@ -1,4 +1,4 @@
-#include "App.h"
+#include "User/App/app_entry.h"
 #include "cmsis_os.h"
 #include "tim.h"
 #include "User/Config/dm4310_debug_config.hpp"
@@ -162,7 +162,7 @@ void controlCycle(BspCan& can, CanRxSlot& slot)
 }
 }
 
-void setup()
+void appSetup()
 {
     // FreeRTOS 的运行时间统计使用 TIM2。
     if (HAL_TIM_Base_Start(&htim2) != HAL_OK || BspCan::startBuses() != BspCan::StartResult::Ok)
@@ -172,7 +172,7 @@ void setup()
     tuning_input::registerSpeedCommands(names);
 }
 
-extern "C" void StartCanTask(void*)
+extern "C" void Chassis_Control_Task(void*)
 {
     using namespace dm4310_debug_config;
     BspCan& can = bus();

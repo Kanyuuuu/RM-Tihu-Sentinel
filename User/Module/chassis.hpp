@@ -3,7 +3,6 @@
 #include <array>
 #include <cstdint>
 
-#include "User/Config/chassis_build.hpp"
 #include "User/Config/chassis_config.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
@@ -61,7 +60,7 @@ public:
     // 读取并更新电机反馈。
     void updateFeedback();
 
-    // 执行编译时选定的控制流程，返回本周期四组电流给定。
+    // 执行本周期底盘控制流程，返回四组电流给定。
     Currents runControlCycle(const ChassisCommand& command, bool command_fresh, uint32_t now_ms,
                                const HeadingSample& heading = {});
 
@@ -78,10 +77,6 @@ public:
     std::optional<ChassisVelocity> measuredVelocity(uint32_t now_ms) const;
 
 private:
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-    Currents runChassisControl(const ChassisCommand& command, bool command_fresh, uint32_t now_ms,
-                               const HeadingSample& heading);
-#endif
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
 
     // 复位控制器、目标和计时基准。
@@ -97,10 +92,8 @@ private:
     };
 
     // 本拍控制采用的模式和整车速度。
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
     float entry_yaw_rad_{};
     bool spin_blocked_{};
-#endif
     ChassisMode mode_ = ChassisMode::NoForce;
     ChassisVelocity control_velocity_{};
 

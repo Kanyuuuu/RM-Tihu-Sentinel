@@ -38,10 +38,7 @@ extern "C" void Chassis_Control_Task(void* argument)
         chassis.updateFeedback();
 
         // 在读取反馈之后取时，避免新反馈的时间戳晚于检查时刻。
-        HeadingSample heading{};
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-        heading = readImuHeading();
-#endif
+        const HeadingSample heading = readImuHeading();
         const uint32_t now_ms = HAL_GetTick();
 
         if (now_ms - command.received_at_ms >= chassis_config::timing::COMMAND_TIMEOUT_MS)

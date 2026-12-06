@@ -1,28 +1,13 @@
-#include "App.h"
+#include "User/App/app_entry.h"
 
 #include <cstdint>
 
 #include "cmsis_os.h"
+#include "main.h"
 #include "tim.h"
 
 #include "User/BSP/bsp_can.hpp"
-#include "User/BSP/bsp_spi.hpp"
-
 #include "User/RTOS/vofa_task.hpp"
-
-#include "User/RTOS/imu_task.hpp"
-
-#include "User/Config/chassis_build.hpp"
-#if CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL
-#include "User/Debug/tuning_input.hpp"
-#endif
-#if CHASSIS_SPEED_TUNING
-#include "User/Debug/motor_speed_debug.hpp"
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
-#include "User/Debug/drive_angle_debug.hpp"
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_ANGLE
-#include "User/Debug/steering_angle_debug.hpp"
-#endif
 
 namespace
 {
@@ -43,7 +28,7 @@ void initDwt()
 }
 }
 
-void setup()
+void appSetup()
 {
     initDwt();
 
@@ -63,26 +48,16 @@ void setup()
 
     initVofaUart();
 
-#if CHASSIS_CONTROL_MODE != CHASSIS_MODE_NORMAL
-    tuning_input::registerCommand();
-#endif
-#if CHASSIS_SPEED_TUNING
-    motor_speed_debug::registerCommands();
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
-    drive_angle_debug::registerCommands();
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_ANGLE
-    steering_angle_debug::registerCommands();
-#endif
-
     HAL_TIM_Base_Start(&htim10);
     HAL_TIM_PWM_Start(&htim10, TIM_CHANNEL_1);
 }
 
-extern "C" void Safety_Monitor_Task(void *argument)
+extern "C" void Safety_Monitor_Task(void* argument)
 {
+    (void)argument;
     uint32_t wake_tick = osKernelGetTickCount();
 
-    for(;;)
+    for (;;)
     {
         wake_tick += pdMS_TO_TICKS(10);
         osDelayUntil(wake_tick);

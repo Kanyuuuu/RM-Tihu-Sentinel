@@ -6,14 +6,6 @@
 #include <cmath>
 #include <iterator>
 
-#if CHASSIS_SPEED_TUNING
-#include "User/Debug/motor_speed_debug.hpp"
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
-#include "User/Debug/drive_angle_debug.hpp"
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_ANGLE
-#include "User/Debug/steering_angle_debug.hpp"
-#endif
-
 namespace
 {
 using namespace chassis_config::modules;
@@ -148,7 +140,6 @@ void Chassis::resetControl()
     }
 }
 
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
 static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh)
 {
     const bool allowed = command_fresh && command.enabled;
@@ -170,7 +161,6 @@ static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh
         return ChassisMode::NoForce;
     }
 }
-#endif
 
 Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity) const
 {
@@ -188,47 +178,6 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
 }
 
 Chassis::Currents Chassis::runControlCycle(
-    const ChassisCommand& command, bool command_fresh, uint32_t now_ms, const HeadingSample& heading)
-{
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-    return runChassisControl(command, command_fresh, now_ms, heading);
-
-#else
-    constexpr auto i = chassis_config::tuning::MODULE_INDEX;
-    static_assert(i < std::size(chassis_config::modules::MODULES));
-    auto& wheel = modules_[i];
-    const bool permitted = command_fresh && command.enabled &&
-                           command.mode == ChassisMode::Independent;
-    const float dt_s = control_timer_.step();
-
-#if CHASSIS_SPEED_TUNING
-    const auto result = motor_speed_debug::update(
-        wheel, permitted, command.debug_speed_stick, dt_s, now_ms);
-    if (!result.active)
-        resetControl();
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
-    const auto result = drive_angle_debug::update(
-        wheel, permitted, command.debug_clock_deg, dt_s, now_ms);
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_ANGLE
-    const auto result = steering_angle_debug::update(
-        wheel, permitted, command.debug_clock_deg, dt_s, now_ms);
-#else
-#error "Unhandled chassis control mode"
-#endif
-
-    mode_ = result.active ? ChassisMode::Independent : ChassisMode::NoForce;
-    Currents currents{};
-    if constexpr (CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED ||
-                  CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE)
-        currents[i].drive = result.current;
-    else
-        currents[i].steer = result.current;
-    return currents;
-#endif
-}
-
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-Chassis::Currents Chassis::runChassisControl(
     const ChassisCommand& command, bool command_fresh, uint32_t now_ms, const HeadingSample& heading)
 {
     const auto previous_mode = mode_;
@@ -286,7 +235,6 @@ Chassis::Currents Chassis::runChassisControl(
     }
     return currents;
 }
-#endif
 
 ChassisOutputResult Chassis::sendOutput(const Currents& currents)
 {

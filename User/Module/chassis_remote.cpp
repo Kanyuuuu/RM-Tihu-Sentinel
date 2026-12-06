@@ -1,9 +1,6 @@
 #include "chassis_remote.hpp"
 
 #include "User/Config/chassis_config.hpp"
-#if CHASSIS_ANGLE_TUNING
-#include "User/Debug/clock_input.hpp"
-#endif
 #include <cmath>
 
 ChassisCommand chassis_remote::makeCommand(const DR16Receiver::NormalizedRC& rc, uint32_t rx_ms)
@@ -21,7 +18,6 @@ ChassisCommand chassis_remote::makeCommand(const DR16Receiver::NormalizedRC& rc,
         -chassis_config::remote::MAX_YAW_RAD_S * rc.right_x
     };
 
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
     if (rc.s1 == DR16Receiver::SW_UP)
     {
         using namespace chassis_config::spin;
@@ -35,10 +31,5 @@ ChassisCommand chassis_remote::makeCommand(const DR16Receiver::NormalizedRC& rc,
             cmd.velocity.vy = 0.0f;
         }
     }
-#elif CHASSIS_SPEED_TUNING
-    cmd.debug_speed_stick = rc.right_y;
-#elif CHASSIS_ANGLE_TUNING
-    cmd.debug_clock_deg = clock_input::clockHeadingDeg(rc.left_x, rc.left_y);
-#endif
     return cmd;
 }
