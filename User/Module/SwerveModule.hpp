@@ -77,6 +77,7 @@ public:
     bool isDriveOnline(uint32_t now_ms) const;
     uint32_t driveLastFeedbackMs() const { return drive_last_rx_; }
     bool isOnline(uint32_t now_ms) const;
+    std::optional<WheelMotion> measuredMotion(uint32_t now_ms) const;
 
     // 只读访问电机：查询反馈、创建控制帧和填写控制帧。
     // 电机状态由模块内部修改。

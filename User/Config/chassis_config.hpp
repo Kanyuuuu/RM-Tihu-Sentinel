@@ -108,7 +108,7 @@ namespace tuning
 {
 // 3508 输出轴角度 deg → 输出轴 RPM。
 inline constexpr PidDefaults DRIVE_ANGLE{16.0f, 0.0f, 0.45f, 300.0f};
-inline constexpr unsigned MODULE_INDEX = 0;  // 0 左前、1 右前、2 右后、3 左后
+inline constexpr unsigned MODULE_INDEX = 1;  // 0 左前、1 右前、2 右后、3 左后
 inline constexpr float DRIVE_MAX_ROTOR_RPM = 10000.0f;
 inline constexpr float STEERING_MAX_ROTOR_RPM = 2500.0f;
 inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
@@ -118,6 +118,15 @@ namespace remote
 {
 inline constexpr float MAX_LINEAR_MPS = 1.0f;
 inline constexpr float MAX_YAW_RAD_S = 1.0f;
+}
+
+namespace spin
+{
+inline constexpr float BASE_SPEED_RAD_S = 1.0f;
+inline constexpr float SPEED_TRIM_RAD_S = 1.0f;
+inline constexpr float ACCEL_RAD_S2 = 2.0f;
+inline constexpr float STICK_DEADZONE = 0.03f;
+inline constexpr uint32_t HEADING_TIMEOUT_MS = 30;
 }
 
 namespace timing

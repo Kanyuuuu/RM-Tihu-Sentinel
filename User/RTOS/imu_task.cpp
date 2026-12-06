@@ -1,5 +1,6 @@
 #include "cmsis_os.h"
 #include "imu_task.hpp"
+#include "task.h"
 
 #include "User/BSP/bsp_imu_heater.hpp"
 
@@ -12,6 +13,19 @@ static constexpr float TARGET_TEMP_C = 40.0f;
 static constexpr float RAD_TO_DEG = 57.2957795f;
 
 static IMU imu_module{bmi088(), setImuHeaterDuty};
+
+namespace
+{
+HeadingSample latest_heading{};
+}
+
+HeadingSample readImuHeading()
+{
+    taskENTER_CRITICAL();
+    const auto sample = latest_heading;
+    taskEXIT_CRITICAL();
+    return sample;
+}
 
 extern "C" void IMU_Task(void* argument)
 {
@@ -46,6 +60,11 @@ extern "C" void IMU_Task(void* argument)
         imu_module.updateAttitude(motion_tick);
 
         const IMU::Data imu_data = imu_module.snapshot();
+        const HeadingSample sample{imu_data.yaw, imu_data.gyro.z, imu_data.sample_time_ms,
+                                   imu_data.attitude_valid};
+        taskENTER_CRITICAL();
+        latest_heading = sample;
+        taskEXIT_CRITICAL();
 
         // // 保留必要的调试显示，角度单位为度。
         // vofa.set(0, imu_data.temperature_c);

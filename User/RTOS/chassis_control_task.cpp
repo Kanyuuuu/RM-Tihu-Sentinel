@@ -4,6 +4,10 @@
 #include "main.h"
 
 #include "User/Module/chassis.hpp"
+#include "User/RTOS/imu_task.hpp"
+#ifdef CHASSIS_MOTION_TRACE
+#include "User/Debug/chassis_motion_trace.hpp"
+#endif
 #include "User/RTOS/comm_service_task.hpp"
 
 static Chassis chassis;
@@ -34,6 +38,10 @@ extern "C" void Chassis_Control_Task(void* argument)
         chassis.updateFeedback();
 
         // 在读取反馈之后取时，避免新反馈的时间戳晚于检查时刻。
+        HeadingSample heading{};
+#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
+        heading = readImuHeading();
+#endif
         const uint32_t now_ms = HAL_GetTick();
 
         if (now_ms - command.received_at_ms >= chassis_config::timing::COMMAND_TIMEOUT_MS)
@@ -41,10 +49,13 @@ extern "C" void Chassis_Control_Task(void* argument)
             command_fresh = false;
         }
 
-        const auto currents = chassis.runControlCycle(command, command_fresh, now_ms);
+        const auto currents = chassis.runControlCycle(command, command_fresh, now_ms, heading);
         const auto output = chassis.sendOutput(currents);
 
         chassis.updateStatus(command, command_fresh, now_ms, output);
+#ifdef CHASSIS_MOTION_TRACE
+        publishChassisMotion(chassis.status(), heading, chassis.measuredVelocity(now_ms), now_ms);
+#endif
 
         wake_tick += PERIOD_TICKS;
 

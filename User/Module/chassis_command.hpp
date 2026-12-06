@@ -22,7 +22,8 @@ struct ChassisCommand
 {
     ChassisMode mode = ChassisMode::NoForce;
 
-    // 车体系：vx 向前、vy 向左，单位 m/s；
+    // Independent 的平移量在车体系，Spin 在进入时的车头坐标系。
+    // vx 向前、vy 向左，单位 m/s；
     // wz 逆时针为正，单位 rad/s。
     ChassisVelocity velocity{};
 

@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <optional>
 
 struct ChassisVelocity
 {
@@ -43,3 +45,15 @@ SwerveWheelTarget optimizeSwerveTarget(
     float stop_speed_mps
 );
 
+// 将参考系中的平移给定旋转到车体系。wz 单独由模式给定，单位 rad/s。
+ChassisVelocity referenceToBody(ChassisVelocity input, float reference_in_body_rad, float wz);
+
+struct WheelMotion
+{
+    WheelPosition position;
+    float speed_mps;
+    float angle_rad;
+};
+
+// 用四轮的实测滚动速度和舵角反算车体速度。轮位重合或数据无效时返回空值。
+std::optional<ChassisVelocity> estimateBodyVelocity(const std::array<WheelMotion, 4>& wheels);

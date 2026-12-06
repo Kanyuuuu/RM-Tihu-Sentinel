@@ -45,10 +45,10 @@ bool BspCan::sendFrame(const CanFrame& frame)
     CAN_TxHeaderTypeDef tx_header{};
     uint32_t tx_mailbox;
 
-    tx_header.StdId = frame.id;            // M3508/C620 规定的 1~4 号控制 ID
+    tx_header.StdId = frame.id;
     tx_header.IDE = CAN_ID_STD;         // 标准帧
     tx_header.RTR = CAN_RTR_DATA;       // 数据帧
-    tx_header.DLC = frame.dlc;                  // 数据长度为 8 字节
+    tx_header.DLC = frame.dlc;
     tx_header.TransmitGlobalTime = DISABLE; 
     
     // 检查是否满
@@ -66,11 +66,27 @@ bool BspCan::sendFrame(const CanFrame& frame)
 
 CanRxSlot* BspCan::mailbox(uint32_t feedback_id)
 {
-    if ((hcan_ != &hcan1 && hcan_ != &hcan2) || !supportsFeedbackId(feedback_id))
+    if ((hcan_ != &hcan1 && hcan_ != &hcan2) || feedback_id > 0x7FF)
     {
         return nullptr;
     }
-    return &mailboxes_[feedback_id - FIRST_FEEDBACK_ID];
+    if (supportsFeedbackId(feedback_id))
+        return &mailboxes_[feedback_id - FIRST_FEEDBACK_ID];
+    return feedback_id == extra_feedback_id_ ? &extra_mailbox_ : nullptr;
+}
+
+CanRxSlot* BspCan::openMailbox(uint32_t feedback_id)
+{
+    if ((hcan_ != &hcan1 && hcan_ != &hcan2) || feedback_id > 0x7FF)
+        return nullptr;
+
+    const uint32_t saved_primask = __get_PRIMASK();
+    __disable_irq();
+    if (!supportsFeedbackId(feedback_id) && extra_feedback_id_ == UNASSIGNED_ID)
+        extra_feedback_id_ = feedback_id;
+    CanRxSlot* slot = mailbox(feedback_id);
+    __set_PRIMASK(saved_primask);
+    return slot;
 }
 
 void BspCan::onRxInterrupt()

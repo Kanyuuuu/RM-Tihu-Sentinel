@@ -185,10 +185,11 @@ MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
     publishMotorTuning({
         .target = target_deg,
         .measured = measured_deg,
-        .feedback_current_raw = feedback.current_raw,
+        .feedback_effort = static_cast<float>(feedback.current_raw),
         .target_rpm = rotor_target_rpm,
-        .feedback_rpm = feedback.speed_rpm,
-        .control = result,
+        .feedback_rpm = static_cast<float>(feedback.speed_rpm),
+        .command_effort = static_cast<float>(result.current),
+        .active = result.active,
         .source = input.source,
         .online = online
     }, angle_pid);

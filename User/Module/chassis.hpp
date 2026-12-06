@@ -7,6 +7,7 @@
 #include "User/Config/chassis_config.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
+#include "User/Module/heading_sample.hpp"
 
 // 本次输出的打包结果，以及两张 CAN 帧各自的提交结果。
 struct ChassisOutputResult
@@ -60,7 +61,8 @@ public:
     void updateFeedback();
 
     // 执行编译时选定的控制流程，返回本周期四组电流给定。
-    Currents runControlCycle(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
+    Currents runControlCycle(const ChassisCommand& command, bool command_fresh, uint32_t now_ms,
+                               const HeadingSample& heading = {});
 
     // 将传入的四组给定打包并提交到 CAN。
     ChassisOutputResult sendOutput(const Currents& currents);
@@ -72,10 +74,12 @@ public:
     // 在 updateStatus() 后取得本周期状态副本。
     // 跨任务使用时，由所属任务通过队列发布。
     ChassisStatus status() const;
+    std::optional<ChassisVelocity> measuredVelocity(uint32_t now_ms) const;
 
 private:
 #if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-    Currents runChassisControl(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
+    Currents runChassisControl(const ChassisCommand& command, bool command_fresh, uint32_t now_ms,
+                               const HeadingSample& heading);
 #endif
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
 
@@ -95,6 +99,10 @@ private:
     };
 
     // 本拍控制采用的模式和整车速度。
+#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
+    float entry_yaw_rad_{};
+    bool spin_blocked_{};
+#endif
     ChassisMode mode_ = ChassisMode::NoForce;
     ChassisVelocity control_velocity_{};
 

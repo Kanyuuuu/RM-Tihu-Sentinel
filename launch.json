@@ -1,0 +1,119 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "stgdbtarget",
+            "request": "launch",
+            "name": "STM32Cube: Launch OpenOCD GDB Server",
+            "origin": "snippet",
+            "cwd": "${workspaceFolder}",
+            "preBuild": "${command:st-stm32-ide-debug-launch.build}",
+            "program": "${command:st-stm32-ide-debug-launch.get-projects-binary-from-context1}",
+            "serverExe": "openocd",
+            "serverParameters": [
+                "-f",
+                "${command:st-stm32-ide-debug-launch.get-openocd-config-file}",
+                "-s",
+                "${command:st-stm32-ide-debug-launch.get-openocd-config-path}",
+                "-s",
+                "${command:st-stm32-ide-debug-launch.get-openocd-script-path}/mcu",
+                "-s",
+                "${command:st-stm32-ide-debug-launch.get-openocd-script-path}/mcu/target",
+                "-d3",
+                "-c",
+                "gdb_report_data_abort enable",
+                "-c",
+                "tcl_port 6666",
+                "-c",
+                "telnet_port 4444"
+            ],
+            "serverHost": "localhost",
+            "serverPort": "3333",
+            "runEntry": "main",
+            "serverCwd": "${command:st-stm32-ide-debug-launch.get-server-path}",
+            "imagesAndSymbols": [
+                {
+                    "imageFileName": "${command:st-stm32-ide-debug-launch.get-projects-binary-from-context1}",
+                    "imageOffset": "",
+                    "symbolFileName": "${command:st-stm32-ide-debug-launch.get-projects-binary-from-context1}",
+                    "symbolOffset": ""
+                }
+            ],
+            "openGdbConsole": false
+        },
+        {
+            "type": "jlinkgdbtarget",
+            "request": "launch",
+            "name": "STM32Cube: Launch JLink GDB Server",
+            "origin": "snippet",
+            "cwd": "${workspaceFolder}",
+            "preBuild": "${command:st-stm32-ide-debug-launch.build}",
+            "runEntry": "main",
+            "imagesAndSymbols": [
+                {
+                    "imageFileName": "${command:st-stm32-ide-debug-launch.get-projects-binary-from-context1}"
+                }
+            ]
+        },
+        {
+            "type": "stlinkgdbtarget",
+            "request": "launch",
+            "name": "STM32Cube: Launch ST-Link GDB Server",
+            "origin": "snippet",
+            "cwd": "${workspaceFolder}",
+            "preBuild": "${command:st-stm32-ide-debug-launch.build}",
+            "runEntry": "main",
+            "imagesAndSymbols": [
+                {
+                    "imageFileName": "${command:st-stm32-ide-debug-launch.get-projects-binary-from-context1}"
+                }
+            ],
+            "serverRtos": {
+                "enabled": true,
+                "port": "60000",
+                "driver": "freertos"
+            }
+        },
+
+        {
+            "name": "DAPLink (OpenOCD)-STM32F407",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${command:cmake.launchTargetPath}",
+            "svdFile": "${workspaceFolder}/STM32F407.svd",
+            "device": "STM32F407IG",
+            "interface": "swd",
+            "configFiles": [
+                "${workspaceFolder}/st_nucleo_f4.cfg"
+            ],
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": "none",
+            "liveWatch": {
+                "enabled": false,
+                "samplesPerSecond": 2
+            }
+        },
+
+        {
+            "name": "PyOCD Debug-STM32F407",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "pyocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${command:cmake.launchTargetPath}",
+            "svdFile": "${workspaceFolder}/STM32F407.svd",
+            "targetId": "stm32f407ig",
+            "interface": "swd",
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": "none",
+            "overrideGDBServerStartedRegex": "GDB server listening on port",
+            "liveWatch": {
+                "enabled": false,
+                "samplesPerSecond": 2
+            }
+        }
+        
+    ]
+}

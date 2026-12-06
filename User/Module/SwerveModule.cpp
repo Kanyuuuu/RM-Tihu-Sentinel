@@ -350,3 +350,16 @@ const PID& SwerveModule::steeringSpeedPid() const
 {
     return steering_speed_pid_;
 }
+
+std::optional<WheelMotion> SwerveModule::measuredMotion(uint32_t now_ms) const
+{
+    using namespace chassis_config::geometry;
+    if (!isOnline(now_ms) || !std::isfinite(current_angle_rad_) ||
+        !(WHEEL_RADIUS_M > 0.0f) || !(DRIVE_GEAR_RATIO > 0.0f) ||
+        (config_.drive_direction != 1 && config_.drive_direction != -1))
+        return std::nullopt;
+
+    const float wheel_rpm = config_.drive_direction * drive_.feedback().speed_rpm / DRIVE_GEAR_RATIO;
+    const float speed_mps = wheel_rpm * (2.0f * std::numbers::pi_v<float> * WHEEL_RADIUS_M / 60.0f);
+    return WheelMotion{config_.position, speed_mps, current_angle_rad_};
+}

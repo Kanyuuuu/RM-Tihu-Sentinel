@@ -78,6 +78,7 @@ public:
     // 立即尝试提交，发送邮箱满时返回 false。
     bool sendFrame(const CanFrame& frame);
 
+    // 编译期可用的固定邮箱。
     static constexpr bool supportsFeedbackId(uint32_t id)
     {
         return id >= FIRST_FEEDBACK_ID && id <= LAST_FEEDBACK_ID;
@@ -88,6 +89,11 @@ public:
     // 每个 mailbox 只能由所属电机的控制任务消费。
     CanRxSlot* mailbox(uint32_t feedback_id);
 
+    // 在首次发送前调用。每条总线另有一个可按标准 ID 分配的邮箱。
+    // 相同 ID 重复打开返回同一个邮箱，每个 ID 应只由一个设备消费。
+    // 额外邮箱已分配给其他 ID 或 ID 无效时返回 nullptr。
+    CanRxSlot* openMailbox(uint32_t feedback_id);
+
     void onRxInterrupt();
 
 private:
@@ -96,6 +102,9 @@ private:
     static constexpr uint32_t FIRST_FEEDBACK_ID = 0x201;
     static constexpr uint32_t LAST_FEEDBACK_ID = 0x208;
     CanRxSlot mailboxes_[LAST_FEEDBACK_ID - FIRST_FEEDBACK_ID + 1]{};
+    static constexpr uint32_t UNASSIGNED_ID = 0xFFFFFFFFu;
+    uint32_t extra_feedback_id_ = UNASSIGNED_ID;
+    CanRxSlot extra_mailbox_{};
 };
 
 BspCan& can1();

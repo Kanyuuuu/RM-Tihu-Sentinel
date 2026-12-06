@@ -74,10 +74,11 @@ MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
     publishMotorTuning({
         .target = target ? clockDeg(target->angle_rad) : 0.0f,
         .measured = online && std::isfinite(measured_rad) ? clockDeg(measured_rad) : 0.0f,
-        .feedback_current_raw = feedback.current_raw,
+        .feedback_effort = static_cast<float>(feedback.current_raw),
         .target_rpm = steering.target_rpm,
-        .feedback_rpm = feedback.speed_rpm,
-        .control = result,
+        .feedback_rpm = static_cast<float>(feedback.speed_rpm),
+        .command_effort = static_cast<float>(result.current),
+        .active = result.active,
         .source = input.source,
         .online = online
     }, wheel.steeringAnglePid());

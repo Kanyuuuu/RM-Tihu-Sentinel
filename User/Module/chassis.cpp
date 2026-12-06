@@ -3,6 +3,7 @@
 #include "main.h"
 #include "tim.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 
@@ -179,10 +180,10 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
 }
 
 Chassis::Currents Chassis::runControlCycle(
-    const ChassisCommand& command, bool command_fresh, uint32_t now_ms)
+    const ChassisCommand& command, bool command_fresh, uint32_t now_ms, const HeadingSample& heading)
 {
 #if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-    return runChassisControl(command, command_fresh, now_ms);
+    return runChassisControl(command, command_fresh, now_ms, heading);
 
 #else
     constexpr auto i = chassis_config::tuning::MODULE_INDEX;
@@ -220,19 +221,45 @@ Chassis::Currents Chassis::runControlCycle(
 
 #if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
 Chassis::Currents Chassis::runChassisControl(
-    const ChassisCommand& command, bool command_fresh, uint32_t now_ms)
+    const ChassisCommand& command, bool command_fresh, uint32_t now_ms, const HeadingSample& heading)
 {
+    const auto previous_mode = mode_;
     mode_ = resolveMode(command, command_fresh);
+
+    // 故障后等到操作者发出普通驾驶或失能请求，才允许再次自转。
+    if (command_fresh && command.mode != ChassisMode::Spin)
+        spin_blocked_ = false;
+    if (!command_fresh && previous_mode == ChassisMode::Spin)
+        spin_blocked_ = true;
+    if (mode_ == ChassisMode::Spin)
+    {
+        if (!heading.fresh(now_ms, chassis_config::spin::HEADING_TIMEOUT_MS))
+            spin_blocked_ = true;
+        if (spin_blocked_)
+            mode_ = ChassisMode::NoForce;
+    }
     if (mode_ == ChassisMode::NoForce)
     {
         resetControl();
         return {};
     }
 
-    control_velocity_ = command.velocity;
+    const float dt_s = controlDt();
     if (mode_ == ChassisMode::Spin)
     {
-        control_velocity_.wz = command.spin_speed_rad_s;
+        if (previous_mode != ChassisMode::Spin)
+            entry_yaw_rad_ = heading.yaw_rad;
+
+        const float reference_in_body_rad = entry_yaw_rad_ - heading.yaw_rad;
+        const float max_step = chassis_config::spin::ACCEL_RAD_S2 * dt_s;
+        const float previous_wz = control_velocity_.wz;
+        const float wz = previous_wz + std::clamp(
+            command.spin_speed_rad_s - previous_wz, -max_step, max_step);
+        control_velocity_ = referenceToBody(command.velocity, reference_in_body_rad, wz);
+    }
+    else
+    {
+        control_velocity_ = command.velocity;
     }
 
     const auto raw_targets = solveWheelTargets(control_velocity_);
@@ -242,7 +269,6 @@ Chassis::Currents Chassis::runChassisControl(
         targets[i] = modules_[i].prepareTarget(raw_targets[i], now_ms);
     }
 
-    const float dt_s = controlDt();
     Currents currents{};
     for (uint32_t i = 0; i < currents.size(); ++i)
     {
@@ -307,4 +333,17 @@ ChassisOutputResult Chassis::sendOutput(const Currents& currents)
         ++steering_submit_failures_;
 
     return output;
+}
+
+std::optional<ChassisVelocity> Chassis::measuredVelocity(uint32_t now_ms) const
+{
+    std::array<WheelMotion, 4> wheels{};
+    for (std::size_t i = 0; i < wheels.size(); ++i)
+    {
+        const auto motion = modules_[i].measuredMotion(now_ms);
+        if (!motion.has_value())
+            return std::nullopt;
+        wheels[i] = motion.value();
+    }
+    return estimateBodyVelocity(wheels);
 }

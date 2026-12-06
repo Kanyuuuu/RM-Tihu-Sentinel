@@ -171,7 +171,19 @@ __weak unsigned long getRunTimeCounterValue(void)
   */
 void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN Init */
-
+#if defined(DM4310_DEBUG_APP)
+  /* The bench task runs the DR16 parser, motor controller and telemetry publisher. */
+  static uint32_t dm4310_stack[256];
+  osThreadAttr_t motor_attributes = canTask_attributes;
+  motor_attributes.stack_mem = dm4310_stack;
+  motor_attributes.stack_size = sizeof(dm4310_stack);
+  canTaskHandle = osThreadNew(StartCanTask, NULL, &motor_attributes);
+  vofaTaskHandle = osThreadNew(StartVofaTask, NULL, &vofaTask_attributes);
+  if (canTaskHandle == NULL || vofaTaskHandle == NULL) {
+    Error_Handler();
+  }
+  return;
+#endif
   /* USER CODE END Init */
 
   /* USER CODE BEGIN RTOS_MUTEX */

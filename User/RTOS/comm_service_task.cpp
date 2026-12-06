@@ -6,12 +6,9 @@
 
 #include "User/BSP/bsp_uart.hpp"
 #include "User/Device/DR16.hpp"
-#include "User/Config/chassis_build.hpp"
-#include "User/Config/chassis_config.hpp"
-#if CHASSIS_ANGLE_TUNING
-#include "User/Debug/clock_input.hpp"
-#endif
+#include "User/Module/chassis_remote.hpp"
 
+#include <optional>
 #include <atomic>
 
 namespace
@@ -90,52 +87,19 @@ extern "C" void Comm_Service_Task(void* argument)
 
     for (;;)
     {
-        bool received_chassis_command = false;
-        // 非阻塞读取；限制每周期的处理量，避免持续收包占满任务。
+        // 每批只发布最后一帧有效输入，并保留串口记录的接收时间。
+        std::optional<uint32_t> latest_rx_ms;
         for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH; ++i)
         {
             if (!uart3().receive(data, 0))
-            {
                 break;
-            }
-
-            if (!dr16.parse(data.data, data.length))
-            {
-                continue;
-            }
-
-            // 每个有效帧覆盖旧命令；坏帧不刷新时间戳。
-            chassis_command = {};
-            chassis_command.received_at_ms = data.received_at_ms;
-
-            const auto& rc = dr16.getNormalizedRC();
-
-            if (rc.s2 == DR16Receiver::SW_MID)
-            {
-#if CHASSIS_SPEED_TUNING
-                chassis_command.debug_speed_stick = rc.right_y;
-#elif CHASSIS_ANGLE_TUNING
-                chassis_command.debug_clock_deg =
-                    clock_input::clockHeadingDeg(rc.left_x, rc.left_y);
-#endif
-                chassis_command.enabled = true;
-                chassis_command.mode = ChassisMode::Independent;
-
-                chassis_command.velocity = {
-                    chassis_config::remote::MAX_LINEAR_MPS * rc.left_y,
-                    -chassis_config::remote::MAX_LINEAR_MPS * rc.left_x,
-                    -chassis_config::remote::MAX_YAW_RAD_S * rc.right_x
-                };
-            }
-
-            received_chassis_command = true;
-
-            // 上档：上位机尚未接入，保持失能。
-            // 下档：保持失能。
+            if (dr16.parse(data.data, data.length))
+                latest_rx_ms = data.received_at_ms;
         }
-
-        if (received_chassis_command)
+        if (latest_rx_ms.has_value())
         {
+            chassis_command = chassis_remote::makeCommand(
+                dr16.getNormalizedRC(), latest_rx_ms.value());
             xQueueOverwrite(chassis_queue, &chassis_command);
         }
 
