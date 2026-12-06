@@ -19,6 +19,14 @@
             }
         },
         {
+            "name": "DM4310Debug",
+            "inherits": "Debug",
+            "cacheVariables": {
+                "CHASSIS_MODE": null,
+                "DM4310_DEBUG_APP": "ON"
+            }
+        },
+        {
             "name": "Release",
             "inherits": "default",
             "cacheVariables": {
@@ -56,12 +64,23 @@
             "cacheVariables": {
                 "CHASSIS_MODE": "STEERING_ANGLE"
             }
+        },
+        {
+            "name": "ChassisMotionCheck",
+            "inherits": "ChassisNormal",
+            "cacheVariables": {
+                "CHASSIS_MOTION_TRACE": "ON"
+            }
         }
     ],
     "buildPresets": [
         {
             "name": "Debug",
             "configurePreset": "Debug"
+        },
+        {
+            "name": "DM4310Debug",
+            "configurePreset": "DM4310Debug"
         },
         {
             "name": "Release",
@@ -86,6 +105,10 @@
         {
             "name": "SteerAngle",
             "configurePreset": "SteerAngle"
+        },
+        {
+            "name": "ChassisMotionCheck",
+            "configurePreset": "ChassisMotionCheck"
         }
     ]
 }

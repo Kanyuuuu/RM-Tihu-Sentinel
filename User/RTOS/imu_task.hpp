@@ -1,3 +1,5 @@
 #pragma once
 
-#include "User/Device/bmi088.hpp"
+#include "User/Module/heading_sample.hpp"
+
+HeadingSample readImuHeading();

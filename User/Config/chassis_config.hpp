@@ -1,8 +1,10 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include "User/Algorithm/swerve_kinematics.hpp"
 #include "User/Control/pid.hpp"
+#include "User/Device/M3508.hpp"
 
 // 一个安装位置对应一条配置，不保存运行状态。
 struct SwerveModuleConfig
@@ -36,7 +38,7 @@ inline constexpr float TRACK_WIDTH_M = 0.30f;
 inline constexpr float WHEEL_RADIUS_M = 0.0f;
 
 // 沿用当前 M3508 驱动中的原装减速箱参数。
-inline constexpr float DRIVE_GEAR_RATIO = 3591.0f / 187.0f;
+inline constexpr float DRIVE_GEAR_RATIO = M3508::GEAR_RATIO_P19;
 
 inline constexpr float HALF_LENGTH_M = WHEELBASE_M * 0.5f;
 inline constexpr float HALF_WIDTH_M = TRACK_WIDTH_M * 0.5f;
@@ -51,7 +53,7 @@ inline constexpr CanBus STEERING_BUS = CanBus::Can1;
 // 索引固定为左前、右前、右后、左后。
 // ID 是通信地址，不由索引推算。
 // 零位、方向目前都是占位值，后续按实物标定。
-inline constexpr SwerveModuleConfig MODULES[4] = {
+inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
     // 0：左前
     {
         .position = {+geometry::HALF_LENGTH_M, +geometry::HALF_WIDTH_M},
@@ -91,7 +93,7 @@ inline constexpr SwerveModuleConfig MODULES[4] = {
         .steering_direction = +1,
         .drive_direction = +1
     }
-};
+}};
 }
 
 namespace control
@@ -108,7 +110,7 @@ namespace tuning
 {
 // 3508 输出轴角度 deg → 输出轴 RPM。
 inline constexpr PidDefaults DRIVE_ANGLE{16.0f, 0.0f, 0.45f, 300.0f};
-inline constexpr unsigned MODULE_INDEX = 0;  // 0 左前、1 右前、2 右后、3 左后
+inline constexpr unsigned MODULE_INDEX = 1;  // 0 左前、1 右前、2 右后、3 左后
 inline constexpr float DRIVE_MAX_ROTOR_RPM = 10000.0f;
 inline constexpr float STEERING_MAX_ROTOR_RPM = 2500.0f;
 inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
@@ -118,6 +120,15 @@ namespace remote
 {
 inline constexpr float MAX_LINEAR_MPS = 1.0f;
 inline constexpr float MAX_YAW_RAD_S = 1.0f;
+}
+
+namespace spin
+{
+inline constexpr float BASE_SPEED_RAD_S = 1.0f;
+inline constexpr float SPEED_TRIM_RAD_S = 1.0f;
+inline constexpr float ACCEL_RAD_S2 = 2.0f;
+inline constexpr float STICK_DEADZONE = 0.03f;
+inline constexpr uint32_t HEADING_TIMEOUT_MS = 30;
 }
 
 namespace timing

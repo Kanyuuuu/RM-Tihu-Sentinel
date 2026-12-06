@@ -3,17 +3,39 @@
 #include "cmsis_os.h"
 #include "main.h"
 
+#include "User/App/board.hpp"
 #include "User/Module/chassis.hpp"
+#include "User/RTOS/imu_task.hpp"
+#ifdef CHASSIS_MOTION_TRACE
+#include "User/Debug/chassis_motion_trace.hpp"
+#endif
+#include "User/Platform/time.hpp"
 #include "User/RTOS/comm_service_task.hpp"
 
-static Chassis chassis;
+namespace
+{
+BspCan& busOf(chassis_config::modules::CanBus bus)
+{
+    return bus == chassis_config::modules::CanBus::Can1 ? board::can1() : board::can2();
+}
+
+Chassis chassis{
+    busOf(chassis_config::modules::STEERING_BUS),
+    busOf(chassis_config::modules::DRIVE_BUS),
+    chassis_config::modules::MODULES
+};
+}
 static volatile uint32_t chassis_no_delay_count = 0;
 
 extern "C" void Chassis_Control_Task(void* argument)
 {
     (void)argument;
     // 初始化时明确绑定各电机的接收 mailbox。
-    chassis.init();
+    if (!chassis.init())
+    {
+        Error_Handler();
+        return;
+    }
 
     constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(chassis_config::timing::CONTROL_PERIOD_MS);
     static_assert(PERIOD_TICKS > 0);
@@ -34,17 +56,21 @@ extern "C" void Chassis_Control_Task(void* argument)
         chassis.updateFeedback();
 
         // 在读取反馈之后取时，避免新反馈的时间戳晚于检查时刻。
-        const uint32_t now_ms = HAL_GetTick();
+        const HeadingSample heading = readImuHeading();
+        const uint32_t now_ms = platform::nowMs();
 
         if (now_ms - command.received_at_ms >= chassis_config::timing::COMMAND_TIMEOUT_MS)
         {
             command_fresh = false;
         }
 
-        const auto currents = chassis.runControlCycle(command, command_fresh, now_ms);
+        const auto currents = chassis.runControlCycle(command, command_fresh, now_ms, heading);
         const auto output = chassis.sendOutput(currents);
 
         chassis.updateStatus(command, command_fresh, now_ms, output);
+#ifdef CHASSIS_MOTION_TRACE
+        publishChassisMotion(chassis.status(), heading, chassis.measuredVelocity(now_ms), now_ms);
+#endif
 
         wake_tick += PERIOD_TICKS;
 

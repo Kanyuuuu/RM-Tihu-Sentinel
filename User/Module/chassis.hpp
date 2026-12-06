@@ -3,10 +3,11 @@
 #include <array>
 #include <cstdint>
 
-#include "User/Config/chassis_build.hpp"
 #include "User/Config/chassis_config.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
+#include "User/Module/heading_sample.hpp"
+#include "User/Platform/time.hpp"
 
 // 本次输出的打包结果，以及两张 CAN 帧各自的提交结果。
 struct ChassisOutputResult
@@ -53,14 +54,20 @@ public:
     using WheelTargets = std::array<SwerveWheelTarget, 4>;
     using Currents = std::array<WheelCurrent, 4>;
 
-    // 初始化：绑定各舵轮模块的反馈接收槽位。
-    void init();
+    // 通过构造函数显式注入依赖：转向总线、驱动总线和四轮配置（配置须比底盘对象活得更久）。
+    Chassis(BspCan& steering_bus,
+            BspCan& drive_bus,
+            const std::array<SwerveModuleConfig, 4>& module_configs);
+
+    // 初始化：绑定各舵轮模块的反馈接收槽位。失败返回 false，由调用方决定错误处理。
+    [[nodiscard]] bool init();
 
     // 读取并更新电机反馈。
     void updateFeedback();
 
-    // 执行编译时选定的控制流程，返回本周期四组电流给定。
-    Currents runControlCycle(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
+    // 执行本周期底盘控制流程，返回四组电流给定。
+    Currents runControlCycle(const ChassisCommand& command, bool command_fresh, uint32_t now_ms,
+                               const HeadingSample& heading = {});
 
     // 将传入的四组给定打包并提交到 CAN。
     ChassisOutputResult sendOutput(const Currents& currents);
@@ -72,35 +79,30 @@ public:
     // 在 updateStatus() 后取得本周期状态副本。
     // 跨任务使用时，由所属任务通过队列发布。
     ChassisStatus status() const;
+    std::optional<ChassisVelocity> measuredVelocity(uint32_t now_ms) const;
 
 private:
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-    Currents runChassisControl(const ChassisCommand& command, bool command_fresh, uint32_t now_ms);
-#endif
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
-
-    // 返回 TIM2 实测的闭环间隔（秒）。首次使能或间隔达到超时阈值时返回 0。
-    float controlDt();
 
     // 复位控制器、目标和计时基准。
     void resetControl();
 
+    // 外部依赖：由装配层/任务通过构造函数注入。
+    BspCan& steering_bus_;
+    BspCan& drive_bus_;
+
     // 拥有的对象：四个舵轮模块。
     // 顺序固定为左前、右前、右后、左后。
-    SwerveModule modules_[4] = {
-        SwerveModule{chassis_config::modules::MODULES[0]},
-        SwerveModule{chassis_config::modules::MODULES[1]},
-        SwerveModule{chassis_config::modules::MODULES[2]},
-        SwerveModule{chassis_config::modules::MODULES[3]}
-    };
+    SwerveModule modules_[4];
 
     // 本拍控制采用的模式和整车速度。
+    float entry_yaw_rad_{};
+    bool spin_blocked_{};
     ChassisMode mode_ = ChassisMode::NoForce;
     ChassisVelocity control_velocity_{};
 
     // 控制计时：用于计算电机闭环的实际时间间隔。
-    uint32_t last_control_tick_ = 0;
-    bool control_time_ready_ = false;
+    platform::DeltaTimer control_timer_{chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS};
 
     // 在每次实际提交后更新，发布状态和复位 PID 时都保留累计值。
     uint32_t drive_submit_failures_ = 0;

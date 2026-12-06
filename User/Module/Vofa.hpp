@@ -3,15 +3,18 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "User/BSP/bsp_uart.hpp"
 
-template<std::size_t ChannelCount>
 class Vofa
 {
+public:
+    static constexpr std::size_t CHANNEL_COUNT = 12;
+
     static_assert(
-        ChannelCount > 0U,
-        "ChannelCount must be greater than zero"
+        CHANNEL_COUNT > 0U,
+        "CHANNEL_COUNT must be greater than zero"
     );
 
     static_assert(
@@ -20,7 +23,7 @@ class Vofa
     );
 
     static_assert(
-        ChannelCount <= (0xFFFFU - 4U) / sizeof(float),
+        CHANNEL_COUNT <= (0xFFFFU - 4U) / sizeof(float),
         "VOFA frame exceeds the HAL UART transfer size"
     );
 
@@ -29,7 +32,6 @@ class Vofa
         "The UART callback requires lock-free busy state access"
     );
 
-public:
     // 命令标识。
     using CommandId = uint8_t;
     static constexpr CommandId INVALID_COMMAND = 0xFF;
@@ -62,23 +64,18 @@ public:
     void set(std::size_t idx, float val);
 
     // 一次更新连续的一组通道。
-    // values 至少包含 count 个 float，调用期间保持有效且不被修改。
-    // 参数无效时返回 false，不修改任何通道。
-    bool set_channels(
-        std::size_t first,
-        const float* values,
-        std::size_t count
-    );
+    // 参数无效或越界时返回 false，不修改任何通道。
+    bool setChannels(std::size_t first, std::span<const float> values);
 
     // 波形发送：仅由一个发送任务调用。
     // 尝试提交当前数据，忙时返回 false，不等待 DMA。
-    bool try_send();
+    bool trySend();
 
     // 查询模块记录的发送忙状态。
-    bool is_busy() const;
+    bool isBusy() const;
 
     // UART 中断回调入口，由初始化代码显式注册。
-    // context 必须指向当前模板类型的有效对象。
+    // context 必须指向有效的 Vofa 对象。
     static void uartEvent(
         void* context,
         BspUart::Event event,
@@ -100,11 +97,11 @@ private:
     // JustFloat 发送帧：浮点数据后紧跟四字节帧尾。
     struct __attribute__((packed)) VofaFrame
     {
-        float data[ChannelCount];
+        float data[CHANNEL_COUNT];
         uint8_t tail[4];
     };
     static_assert(
-        sizeof(VofaFrame) == sizeof(float) * ChannelCount + 4U,
+        sizeof(VofaFrame) == sizeof(float) * CHANNEL_COUNT + 4U,
         "JustFloat frame must not contain padding"
     );
 
@@ -126,7 +123,7 @@ private:
     bool discard_line_ = false;
 
     // 最新波形数据：由各通道所属任务更新。
-    float shadow_[ChannelCount]{};
+    float shadow_[CHANNEL_COUNT]{};
 
     // 本次发送快照：DMA 发送期间保持内容稳定。
     VofaFrame frame_{};
@@ -134,11 +131,3 @@ private:
     // 发送状态：发送任务与 UART 回调共同维护。
     std::atomic<bool> tx_busy_{false};
 };
-
-// 当前工程的波形通道数量。
-#define Channelnum 12
-
-// 当前通道配置的模板实现由 Vofa.cpp 提供。
-extern template class Vofa<Channelnum>;
-
-extern Vofa<Channelnum> vofa;

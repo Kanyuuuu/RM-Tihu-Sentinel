@@ -1,18 +1,8 @@
 #include "chassis.hpp"
 
-#include "main.h"
-#include "tim.h"
-
+#include <algorithm>
 #include <cmath>
 #include <iterator>
-
-#if CHASSIS_SPEED_TUNING
-#include "User/Debug/motor_speed_debug.hpp"
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
-#include "User/Debug/drive_angle_debug.hpp"
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_ANGLE
-#include "User/Debug/steering_angle_debug.hpp"
-#endif
 
 namespace
 {
@@ -25,11 +15,19 @@ constexpr bool supportedMotorAddresses()
         const M3508 drive{wheel.drive_id};
         const GM6020 steering{wheel.steering_id};
         if (!drive.hasValidId() || !steering.hasValidId() ||
-            !BspCan::supportsFeedbackId(drive.feedbackId()) ||
-            !BspCan::supportsFeedbackId(steering.feedbackId()))
+            !BspCan::isValidStdId(drive.feedbackId()) ||
+            !BspCan::isValidStdId(steering.feedbackId()))
             return false;
     }
     return true;
+}
+
+constexpr bool fitsRxMailboxCapacity()
+{
+    constexpr std::size_t wheel_count = std::size(MODULES);
+    const std::size_t needed =
+        DRIVE_BUS == STEERING_BUS ? wheel_count * 2 : wheel_count;
+    return needed <= BspCan::MAX_RX_SLOTS;
 }
 
 constexpr bool uniqueFeedbackAddresses()
@@ -65,29 +63,37 @@ constexpr bool oneCommandGroupPerAxis()
     return true;
 }
 
-static_assert(supportedMotorAddresses(), "Motor ID is invalid or has no CAN receive mailbox");
+static_assert(supportedMotorAddresses(), "Motor ID or CAN standard ID is invalid");
+static_assert(fitsRxMailboxCapacity(), "Too many motors assigned to a single CAN bus");
 static_assert(uniqueFeedbackAddresses(), "Duplicate motor feedback ID on the same CAN bus");
 static_assert(oneCommandGroupPerAxis(), "Each axis must fit in a single CAN command frame");
+}
 
-BspCan& chassisBus(CanBus bus)
+Chassis::Chassis(BspCan& steering_bus,
+                 BspCan& drive_bus,
+                 const std::array<SwerveModuleConfig, 4>& module_configs)
+    : steering_bus_(steering_bus),
+      drive_bus_(drive_bus),
+      modules_{
+          SwerveModule{module_configs[0]},
+          SwerveModule{module_configs[1]},
+          SwerveModule{module_configs[2]},
+          SwerveModule{module_configs[3]}
+      }
 {
-    return bus == CanBus::Can1 ? can1() : can2();
-}
 }
 
-void Chassis::init()
+bool Chassis::init()
 {
     for (auto& module : modules_)
     {
-        if (!module.bindFeedbackMailboxes(
-                chassisBus(chassis_config::modules::STEERING_BUS),
-                chassisBus(chassis_config::modules::DRIVE_BUS)))
+        if (!module.bindFeedbackMailboxes(steering_bus_, drive_bus_))
         {
             // 电机配置与 mailbox 配置不匹配。
-            Error_Handler();
-            return;
+            return false;
         }
     }
+    return true;
 }
 
 void Chassis::updateFeedback()
@@ -130,7 +136,7 @@ void Chassis::resetControl()
 {
     control_velocity_ = {};
     // 恢复运行时重新建立闭环时间基准。
-    control_time_ready_ = false;
+    control_timer_.reset();
 
     for (auto& module : modules_)
     {
@@ -139,7 +145,6 @@ void Chassis::resetControl()
     }
 }
 
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
 static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh)
 {
     const bool allowed = command_fresh && command.enabled;
@@ -161,7 +166,6 @@ static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh
         return ChassisMode::NoForce;
     }
 }
-#endif
 
 Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity) const
 {
@@ -179,60 +183,45 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
 }
 
 Chassis::Currents Chassis::runControlCycle(
-    const ChassisCommand& command, bool command_fresh, uint32_t now_ms)
+    const ChassisCommand& command, bool command_fresh, uint32_t now_ms, const HeadingSample& heading)
 {
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-    return runChassisControl(command, command_fresh, now_ms);
-
-#else
-    constexpr auto i = chassis_config::tuning::MODULE_INDEX;
-    static_assert(i < std::size(chassis_config::modules::MODULES));
-    auto& wheel = modules_[i];
-    const bool permitted = command_fresh && command.enabled &&
-                           command.mode == ChassisMode::Independent;
-    const float dt_s = controlDt();
-
-#if CHASSIS_SPEED_TUNING
-    const auto result = motor_speed_debug::update(
-        wheel, permitted, command.debug_speed_stick, dt_s, now_ms);
-    if (!result.active)
-        resetControl();
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
-    const auto result = drive_angle_debug::update(
-        wheel, permitted, command.debug_clock_deg, dt_s, now_ms);
-#elif CHASSIS_CONTROL_MODE == CHASSIS_MODE_STEERING_ANGLE
-    const auto result = steering_angle_debug::update(
-        wheel, permitted, command.debug_clock_deg, dt_s, now_ms);
-#else
-#error "Unhandled chassis control mode"
-#endif
-
-    mode_ = result.active ? ChassisMode::Independent : ChassisMode::NoForce;
-    Currents currents{};
-    if constexpr (CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_SPEED ||
-                  CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE)
-        currents[i].drive = result.current;
-    else
-        currents[i].steer = result.current;
-    return currents;
-#endif
-}
-
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_NORMAL
-Chassis::Currents Chassis::runChassisControl(
-    const ChassisCommand& command, bool command_fresh, uint32_t now_ms)
-{
+    const auto previous_mode = mode_;
     mode_ = resolveMode(command, command_fresh);
+
+    // 故障后等到操作者发出普通驾驶或失能请求，才允许再次自转。
+    if (command_fresh && command.mode != ChassisMode::Spin)
+        spin_blocked_ = false;
+    if (!command_fresh && previous_mode == ChassisMode::Spin)
+        spin_blocked_ = true;
+    if (mode_ == ChassisMode::Spin)
+    {
+        if (!heading.fresh(now_ms, chassis_config::spin::HEADING_TIMEOUT_MS))
+            spin_blocked_ = true;
+        if (spin_blocked_)
+            mode_ = ChassisMode::NoForce;
+    }
     if (mode_ == ChassisMode::NoForce)
     {
         resetControl();
         return {};
     }
 
-    control_velocity_ = command.velocity;
+    const float dt_s = control_timer_.step();
     if (mode_ == ChassisMode::Spin)
     {
-        control_velocity_.wz = command.spin_speed_rad_s;
+        if (previous_mode != ChassisMode::Spin)
+            entry_yaw_rad_ = heading.yaw_rad;
+
+        const float reference_in_body_rad = entry_yaw_rad_ - heading.yaw_rad;
+        const float max_step = chassis_config::spin::ACCEL_RAD_S2 * dt_s;
+        const float previous_wz = control_velocity_.wz;
+        const float wz = previous_wz + std::clamp(
+            command.spin_speed_rad_s - previous_wz, -max_step, max_step);
+        control_velocity_ = referenceToBody(command.velocity, reference_in_body_rad, wz);
+    }
+    else
+    {
+        control_velocity_ = command.velocity;
     }
 
     const auto raw_targets = solveWheelTargets(control_velocity_);
@@ -242,7 +231,6 @@ Chassis::Currents Chassis::runChassisControl(
         targets[i] = modules_[i].prepareTarget(raw_targets[i], now_ms);
     }
 
-    const float dt_s = controlDt();
     Currents currents{};
     for (uint32_t i = 0; i < currents.size(); ++i)
     {
@@ -251,28 +239,6 @@ Chassis::Currents Chassis::runChassisControl(
         currents[i].steer = wheel.updateSteeringControl(targets[i], dt_s, now_ms).current;
     }
     return currents;
-}
-#endif
-
-float Chassis::controlDt()
-{
-    constexpr uint32_t timeout_ticks =
-        chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS * TIM2_COUNTER_HZ / 1000U;
-
-    const uint32_t now_tick = __HAL_TIM_GET_COUNTER(&htim2);
-    const uint32_t elapsed_ticks = now_tick - last_control_tick_;
-    last_control_tick_ = now_tick;
-
-    if (!control_time_ready_)
-    {
-        control_time_ready_ = true;
-        return 0.0f;
-    }
-
-    if (elapsed_ticks >= timeout_ticks)
-        return 0.0f;
-
-    return static_cast<float>(elapsed_ticks) / TIM2_COUNTER_HZ;
 }
 
 ChassisOutputResult Chassis::sendOutput(const Currents& currents)
@@ -298,8 +264,8 @@ ChassisOutputResult Chassis::sendOutput(const Currents& currents)
     }
 
     // 两次发送分别执行，不能用短路表达式跳过第二次。
-    output.drive_submitted = chassisBus(chassis_config::modules::DRIVE_BUS).sendFrame(drive_frame);
-    output.steering_submitted = chassisBus(chassis_config::modules::STEERING_BUS).sendFrame(steering_frame);
+    output.drive_submitted = drive_bus_.sendFrame(drive_frame);
+    output.steering_submitted = steering_bus_.sendFrame(steering_frame);
 
     if (!output.drive_submitted)
         ++drive_submit_failures_;
@@ -307,4 +273,17 @@ ChassisOutputResult Chassis::sendOutput(const Currents& currents)
         ++steering_submit_failures_;
 
     return output;
+}
+
+std::optional<ChassisVelocity> Chassis::measuredVelocity(uint32_t now_ms) const
+{
+    std::array<WheelMotion, 4> wheels{};
+    for (std::size_t i = 0; i < wheels.size(); ++i)
+    {
+        const auto motion = modules_[i].measuredMotion(now_ms);
+        if (!motion.has_value())
+            return std::nullopt;
+        wheels[i] = motion.value();
+    }
+    return estimateBodyVelocity(wheels);
 }

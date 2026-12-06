@@ -1,5 +1,8 @@
 #include "bmi088.hpp"
-#include "cmsis_os.h"
+
+#include <numbers>
+
+#include "User/Platform/time.hpp"
 
 namespace
 {
@@ -196,7 +199,7 @@ bool BMI088::readMotion()
     const int16_t gz_raw = decodeInt16(gyro_rx[5], gyro_rx[6]);
 
     constexpr float GRAVITY = 9.80665f;
-    constexpr float PI = 3.14159265358979f;
+    constexpr float PI = std::numbers::pi_v<float>;
 
     // 当前配置：加速度计 ±6 g。
     constexpr float ACCEL_SCALE =
@@ -232,7 +235,7 @@ BMI088::InitResult BMI088::init()
     gyro_spi_.deselect();
 
     // 给芯片上电及 SPI 模式切换留出时间。
-    HAL_Delay(2);
+    platform::delayMs(2);
 
     // 加速度计首次上电默认使用 I²C。
     // 这里进行一次虚读，利用 CS 上升沿切换到 SPI 模式；
@@ -242,7 +245,7 @@ BMI088::InitResult BMI088::init()
         return InitResult::AccelSpiError;
     }
 
-    HAL_Delay(2);
+    platform::delayMs(2);
 
     if (!readAccelRegister(CHIP_ID_REG, accel_chip_id_)) {
         return InitResult::AccelSpiError;
@@ -265,14 +268,14 @@ BMI088::InitResult BMI088::init()
         return InitResult::AccelSpiError;
     }
 
-    HAL_Delay(2);
+    platform::delayMs(2);
 
     // 开启加速度计。
     if (!writeAccelRegister(ACC_PWR_CTRL_REG, 0x04)) {
         return InitResult::AccelSpiError;
     }
 
-    HAL_Delay(2);
+    platform::delayMs(2);
 
     // 读回寄存器，检查配置是否实际写入。
     uint8_t pwr_conf = 0;
@@ -293,25 +296,25 @@ BMI088::InitResult BMI088::init()
     if (!writeAccelRegister(ACC_CONF_REG, 0xA9)) {
         return InitResult::AccelSpiError;
     }
-    HAL_Delay(2);
+    platform::delayMs(2);
 
     // 加速度计：±6 g。
     if (!writeAccelRegister(ACC_RANGE_REG, 0x01)) {
         return InitResult::AccelSpiError;
     }
-    HAL_Delay(2);
+    platform::delayMs(2);
 
     // 陀螺仪：±2000 °/s。
     if (!writeGyroRegister(GYRO_RANGE_REG, 0x00)) {
         return InitResult::GyroSpiError;
     }
-    HAL_Delay(2);
+    platform::delayMs(2);
 
     // 陀螺仪：200 Hz 输出数据率，23 Hz 带宽。
     if (!writeGyroRegister(GYRO_BANDWIDTH_REG, 0x04)) {
         return InitResult::GyroSpiError;
     }
-    HAL_Delay(2);
+    platform::delayMs(2);
 
     // 读回配置，避免量程与换算系数不一致。
     uint8_t acc_conf = 0;
@@ -340,10 +343,4 @@ BMI088::InitResult BMI088::init()
     }
 
     return InitResult::Ok;
-}
-
-BMI088& bmi088()
-{
-    static BMI088 instance(accel_spi, gyro_spi);
-    return instance;
 }

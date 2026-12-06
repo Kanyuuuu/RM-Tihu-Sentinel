@@ -1,12 +1,8 @@
-#include "User/Config/chassis_build.hpp"
-#include "User/Config/chassis_config.hpp"
-
-#if CHASSIS_CONTROL_MODE == CHASSIS_MODE_DRIVE_ANGLE
-
 #include "drive_angle_debug.hpp"
 #include "motor_tuning_sample.hpp"
+#include "User/App/board.hpp"
+#include "User/Config/chassis_config.hpp"
 #include "User/Module/SwerveModule.hpp"
-#include "User/Module/Vofa.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -52,7 +48,7 @@ void readGains()
     auto read = [&](const char* name, float& gain)
     {
         float value;
-        if (vofa.takeCommand(name, value) && std::isfinite(value) &&
+        if (board::vofa().takeCommand(name, value) && std::isfinite(value) &&
             value >= 0.0f && value != gain)
         {
             gain = value;
@@ -112,8 +108,8 @@ void registerCommands()
     };
     for (const char* name : names)
     {
-        const auto id = vofa.registerCommand(name);
-        configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
+        const auto id = board::vofa().registerCommand(name);
+        configASSERT(id != Vofa::INVALID_COMMAND);
     }
 }
 
@@ -185,14 +181,14 @@ MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
     publishMotorTuning({
         .target = target_deg,
         .measured = measured_deg,
-        .feedback_current_raw = feedback.current_raw,
+        .feedback_effort = static_cast<float>(feedback.current_raw),
         .target_rpm = rotor_target_rpm,
-        .feedback_rpm = feedback.speed_rpm,
-        .control = result,
+        .feedback_rpm = static_cast<float>(feedback.speed_rpm),
+        .command_effort = static_cast<float>(result.current),
+        .active = result.active,
         .source = input.source,
         .online = online
     }, angle_pid);
     return result;
 }
 }
-#endif

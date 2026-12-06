@@ -34,7 +34,7 @@ void SwerveModule::updateSteeringFeedback(const CanRxFrame& rx)
     }
 
     constexpr int32_t COUNTS_PER_TURN = 8192;
-    constexpr float RAD_PER_COUNT = 2.0f * 3.14159265358979323846f / COUNTS_PER_TURN;
+    constexpr float RAD_PER_COUNT = 2.0f * std::numbers::pi_v<float> / COUNTS_PER_TURN;
     const int32_t angle_raw = steering_.feedback().angle_raw;
     const bool angle_valid = angle_raw < COUNTS_PER_TURN &&
         config_.steering_zero_raw < COUNTS_PER_TURN &&
@@ -122,7 +122,7 @@ int16_t SwerveModule::updateDriveControl(
         (chassis_config::geometry::WHEEL_RADIUS_M > 0.0f &&
          chassis_config::geometry::DRIVE_GEAR_RATIO > 0.0f)
         ? (60.0f * chassis_config::geometry::DRIVE_GEAR_RATIO /
-           (2.0f * 3.14159265358979323846f *
+           (2.0f * std::numbers::pi_v<float> *
             chassis_config::geometry::WHEEL_RADIUS_M))
         : 0.0f;
 
@@ -219,7 +219,7 @@ SteeringControlResult SwerveModule::updateSteeringControl(
     );
 
     constexpr float RAD_S_TO_RPM =
-        60.0f / (2.0f * 3.14159265358979323846f);
+        60.0f / (2.0f * std::numbers::pi_v<float>);
 
     // 换算成电机坐标下的 RPM。
     const float target_rpm =
@@ -248,10 +248,10 @@ bool SwerveModule::bindFeedbackMailboxes(
     }
 
     CanRxSlot* steering_rx =
-        steering_bus.mailbox(steering_.feedbackId());
+        steering_bus.openMailbox(steering_.feedbackId());
 
     CanRxSlot* drive_rx =
-        drive_bus.mailbox(drive_.feedbackId());
+        drive_bus.openMailbox(drive_.feedbackId());
 
     if (steering_rx == nullptr || drive_rx == nullptr)
     {
@@ -349,4 +349,17 @@ const PID& SwerveModule::driveSpeedPid() const
 const PID& SwerveModule::steeringSpeedPid() const
 {
     return steering_speed_pid_;
+}
+
+std::optional<WheelMotion> SwerveModule::measuredMotion(uint32_t now_ms) const
+{
+    using namespace chassis_config::geometry;
+    if (!isOnline(now_ms) || !std::isfinite(current_angle_rad_) ||
+        !(WHEEL_RADIUS_M > 0.0f) || !(DRIVE_GEAR_RATIO > 0.0f) ||
+        (config_.drive_direction != 1 && config_.drive_direction != -1))
+        return std::nullopt;
+
+    const float wheel_rpm = config_.drive_direction * drive_.feedback().speed_rpm / DRIVE_GEAR_RATIO;
+    const float speed_mps = wheel_rpm * (2.0f * std::numbers::pi_v<float> * WHEEL_RADIUS_M / 60.0f);
+    return WheelMotion{config_.position, speed_mps, current_angle_rad_};
 }

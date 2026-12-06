@@ -1,5 +1,14 @@
 #include "./bsp_can.hpp"
 #include "can.h"
+#include "User/Platform/sync.hpp"
+
+namespace
+{
+// 构造时只保存句柄，不操作硬件。
+// 实例在进入 main 前建立，避免在 -fno-threadsafe-statics 下出现延迟构造竞态。
+BspCan can1_instance{&hcan1};
+BspCan can2_instance{&hcan2};
+}
 
 BspCan::StartResult BspCan::startBuses()
 {
@@ -42,35 +51,71 @@ BspCan::BspCan(CAN_HandleTypeDef* hcan) : hcan_(hcan)
 
 bool BspCan::sendFrame(const CanFrame& frame)
 {
-    CAN_TxHeaderTypeDef tx_header{};
-    uint32_t tx_mailbox;
-
-    tx_header.StdId = frame.id;            // M3508/C620 规定的 1~4 号控制 ID
-    tx_header.IDE = CAN_ID_STD;         // 标准帧
-    tx_header.RTR = CAN_RTR_DATA;       // 数据帧
-    tx_header.DLC = frame.dlc;                  // 数据长度为 8 字节
-    tx_header.TransmitGlobalTime = DISABLE; 
-    
-    // 检查是否满
-    if (HAL_CAN_GetTxMailboxesFreeLevel(hcan_) == 0) {
-        return false; 
-    }
-
-    // 强行转换 const，因为 HAL 的 C 语言底层没有写好 const
-    if (HAL_CAN_AddTxMessage(hcan_, &tx_header, const_cast<uint8_t*>(frame.data), &tx_mailbox) != HAL_OK) {
+    if (hcan_ == nullptr || frame.is_extended ||
+        !isValidStdId(frame.id) || frame.dlc > 8)
+    {
         return false;
     }
 
-    return true;
+    CAN_TxHeaderTypeDef tx_header{};
+    uint32_t tx_mailbox = 0;
+
+    tx_header.StdId = frame.id;
+    tx_header.IDE = CAN_ID_STD;         // 标准帧
+    tx_header.RTR = CAN_RTR_DATA;       // 数据帧
+    tx_header.DLC = frame.dlc;
+    tx_header.TransmitGlobalTime = DISABLE;
+
+    platform::CriticalGuard guard;
+
+    // 检查是否满
+    if (HAL_CAN_GetTxMailboxesFreeLevel(hcan_) == 0)
+    {
+        return false;
+    }
+
+    // 强行转换 const，因为 HAL 的 C 语言底层没有写好 const
+    return HAL_CAN_AddTxMessage(
+        hcan_,
+        &tx_header,
+        const_cast<uint8_t*>(frame.data),
+        &tx_mailbox
+    ) == HAL_OK;
 }
 
-CanRxSlot* BspCan::mailbox(uint32_t feedback_id)
+CanRxSlot* BspCan::findMailbox(uint32_t std_id)
 {
-    if ((hcan_ != &hcan1 && hcan_ != &hcan2) || !supportsFeedbackId(feedback_id))
+    for (std::size_t i = 0; i < rx_count_; ++i)
+    {
+        if (rx_entries_[i].std_id == std_id)
+        {
+            return &rx_entries_[i].slot;
+        }
+    }
+    return nullptr;
+}
+
+CanRxSlot* BspCan::openMailbox(uint32_t std_id)
+{
+    if ((hcan_ != &hcan1 && hcan_ != &hcan2) || !isValidStdId(std_id))
     {
         return nullptr;
     }
-    return &mailboxes_[feedback_id - FIRST_FEEDBACK_ID];
+
+    platform::IrqGuard guard;
+    if (CanRxSlot* existing = findMailbox(std_id))
+    {
+        return existing;
+    }
+    if (rx_count_ >= MAX_RX_SLOTS)
+    {
+        return nullptr;
+    }
+
+    auto& entry = rx_entries_[rx_count_];
+    entry.std_id = std_id;
+    ++rx_count_;
+    return &entry.slot;
 }
 
 void BspCan::onRxInterrupt()
@@ -101,7 +146,7 @@ void BspCan::onRxInterrupt()
     rx.frame.dlc = static_cast<uint8_t>(header.DLC);
     rx.frame.is_extended = false;
 
-    CanRxSlot* target = mailbox(rx.frame.id);
+    CanRxSlot* target = findMailbox(rx.frame.id);
 
     if (target != nullptr)
     {
@@ -112,14 +157,12 @@ void BspCan::onRxInterrupt()
 
 BspCan& can1()
 {
-    static BspCan Instance(&hcan1);
-    return Instance;
+    return can1_instance;
 }
 
 BspCan& can2()
 {
-    static BspCan Instance(&hcan2);
-    return Instance;
+    return can2_instance;
 }
 
 // 2. 重写 HAL 库的 RX FIFO0 中断回调函数
@@ -136,13 +179,10 @@ extern "C" void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 
 bool CanRxSlot::dequeue(CanRxFrame& out)
 {
-    // 保存原中断屏蔽状态，不能退出时无条件开启中断。
-    const uint32_t saved_primask = __get_PRIMASK();
-    __disable_irq();
+    platform::IrqGuard guard;
 
     if (count_ == 0)
     {
-        __set_PRIMASK(saved_primask);
         return false;
     }
 
@@ -157,7 +197,6 @@ bool CanRxSlot::dequeue(CanRxFrame& out)
 
     --count_;
 
-    __set_PRIMASK(saved_primask);
     return true;
 }
 

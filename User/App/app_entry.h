@@ -1,15 +1,11 @@
-#ifndef APP_HPP
-#define APP_HPP
+#pragma once
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void setup();
-void loop();
+void appSetup(void);
 
 #ifdef __cplusplus
 }
-#endif
-
 #endif

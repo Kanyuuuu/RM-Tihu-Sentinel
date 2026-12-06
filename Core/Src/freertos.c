@@ -25,7 +25,6 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "App.h"
 #include "tim.h"
 /* USER CODE END Includes */
 

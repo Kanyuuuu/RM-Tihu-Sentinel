@@ -45,20 +45,23 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
 )
 
-# Add sources to executable
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user sources here
-    Core/Src/App.cpp
+# Add include paths
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
+    # Add user defined include paths
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
 
+# 公共底层与业务库（不含任何调试条件编译宏）
+add_library(robot_core OBJECT
     User/BSP/bsp_can.cpp
     User/BSP/bsp_uart.cpp
     User/BSP/bsp_spi.cpp
     User/BSP/bsp_i2c.cpp
-    User/BSP/bsp_imu_heater.cpp
 
-    User/Device/DR16.cpp
+    User/Device/DM4310.cpp
     User/Device/GM6020.cpp
     User/Device/M3508.cpp
+    User/Device/DR16.cpp
     User/Device/bmi088.cpp
 
     User/Algorithm/mahony.cpp
@@ -70,41 +73,66 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/Module/IMU.cpp
     User/Module/SwerveModule.cpp
     User/Module/chassis.cpp
+    User/Module/chassis_remote.cpp
+)
+target_include_directories(robot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(robot_core PUBLIC stm32cubemx)
 
-    User/RTOS/chassis_control_task.cpp
-    User/RTOS/gimbal_control_task.cpp
-    User/RTOS/shooter_control_task.cpp
-    User/RTOS/comm_service_task.cpp
-    User/RTOS/imu_task.cpp
-
+# 三个 App 共用的板级装配与 VOFA 任务
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    User/App/board.cpp
+    User/RTOS/vofa_task.cpp
 )
 
-# Add include paths
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user defined include paths
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
+option(DM4310_DEBUG_APP "Build the standalone DM4310 motor debugger" OFF)
+if(DM4310_DEBUG_APP)
+    # App 3：达妙 DM4310 单独测试台
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+        User/Debug/dm4310_debug.cpp
+        User/Debug/tuning_input.cpp
+    )
+    set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME dm4310-debug)
+else()
+    set(CHASSIS_MODE NORMAL CACHE STRING "Chassis control mode")
+    set(chassis_modes NORMAL DRIVE_SPEED STEERING_SPEED STEERING_ANGLE DRIVE_ANGLE)
+    set_property(CACHE CHASSIS_MODE PROPERTY STRINGS ${chassis_modes})
+    if(NOT CHASSIS_MODE IN_LIST chassis_modes)
+        message(FATAL_ERROR "Unsupported CHASSIS_MODE: ${CHASSIS_MODE}")
+    endif()
 
-set(CHASSIS_MODE NORMAL CACHE STRING "Chassis control mode")
-set(chassis_modes NORMAL DRIVE_SPEED STEERING_SPEED STEERING_ANGLE DRIVE_ANGLE)
-set_property(CACHE CHASSIS_MODE PROPERTY STRINGS ${chassis_modes})
-if(NOT CHASSIS_MODE IN_LIST chassis_modes)
-    message(FATAL_ERROR "Unsupported CHASSIS_MODE: ${CHASSIS_MODE}")
-endif()
+    option(CHASSIS_MOTION_TRACE "Publish chassis motion feedback to VOFA" OFF)
+    if(CHASSIS_MOTION_TRACE AND NOT CHASSIS_MODE STREQUAL "NORMAL")
+        message(FATAL_ERROR "Motion trace uses the normal chassis controller")
+    endif()
 
-target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-    CHASSIS_CONTROL_MODE=CHASSIS_MODE_${CHASSIS_MODE}
-)
-
-if(NOT CHASSIS_MODE STREQUAL "NORMAL")
-    target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/tuning_input.cpp)
-endif()
-if(CHASSIS_MODE STREQUAL "DRIVE_ANGLE")
-    target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/drive_angle_debug.cpp)
-elseif(CHASSIS_MODE STREQUAL "STEERING_ANGLE")
-    target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/steering_angle_debug.cpp)
-elseif(CHASSIS_MODE STREQUAL "DRIVE_SPEED" OR CHASSIS_MODE STREQUAL "STEERING_SPEED")
-    target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/motor_speed_debug.cpp)
+    if(CHASSIS_MODE STREQUAL "NORMAL")
+        # App 1：正式四舵轮底盘
+        target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+            User/App/chassis_app.cpp
+            User/RTOS/chassis_control_task.cpp
+            User/RTOS/comm_service_task.cpp
+            User/RTOS/imu_task.cpp
+        )
+        if(CHASSIS_MOTION_TRACE)
+            target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CHASSIS_MOTION_TRACE=1)
+        endif()
+    else()
+        # App 2：单舵轮调参固件
+        target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+            User/App/swerve_tuning_app.cpp
+            User/Debug/tuning_input.cpp
+        )
+        set_source_files_properties(User/App/swerve_tuning_app.cpp PROPERTIES
+            COMPILE_DEFINITIONS SWERVE_TUNING_MODE=SWERVE_TUNING_${CHASSIS_MODE}
+        )
+        if(CHASSIS_MODE STREQUAL "DRIVE_ANGLE")
+            target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/drive_angle_debug.cpp)
+        elseif(CHASSIS_MODE STREQUAL "STEERING_ANGLE")
+            target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/steering_angle_debug.cpp)
+        elseif(CHASSIS_MODE STREQUAL "DRIVE_SPEED" OR CHASSIS_MODE STREQUAL "STEERING_SPEED")
+            target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/motor_speed_debug.cpp)
+        endif()
+    endif()
 endif()
 
 # Remove wrong libob.a library dependency when using cpp files
@@ -113,8 +141,7 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
-
-    # Add user defined libraries
+    robot_core
 )
 
 

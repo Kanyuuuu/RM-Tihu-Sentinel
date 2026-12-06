@@ -9,6 +9,7 @@ Release/
 *.bin
 *.elf
 *.map
+*.cfg
 
 # --- IDE 与编辑器缓存 ---
 .vscode/

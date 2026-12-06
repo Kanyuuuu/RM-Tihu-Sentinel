@@ -1,7 +1,7 @@
 #include "User/Debug/steering_angle_debug.hpp"
 #include "motor_tuning_sample.hpp"
+#include "User/App/board.hpp"
 #include "User/Module/SwerveModule.hpp"
-#include "User/Module/Vofa.hpp"
 
 #include <cmath>
 #include <numbers>
@@ -26,7 +26,7 @@ void readGains(SwerveModule& wheel)
     float kp = pid.kp, ki = pid.ki, kd = pid.kd;
     auto read = [](const char* name, float& gain) {
         float value;
-        if (vofa.takeCommand(name, value) && std::isfinite(value) && value >= 0.0f)
+        if (board::vofa().takeCommand(name, value) && std::isfinite(value) && value >= 0.0f)
             gain = value;
     };
     read("steer.angle.kp", kp);
@@ -44,8 +44,8 @@ void registerCommands()
     };
     for (const char* name : names)
     {
-        const auto id = vofa.registerCommand(name);
-        configASSERT(id != Vofa<Channelnum>::INVALID_COMMAND);
+        const auto id = board::vofa().registerCommand(name);
+        configASSERT(id != Vofa::INVALID_COMMAND);
     }
 }
 
@@ -74,10 +74,11 @@ MotorTestResult update(SwerveModule& wheel, bool permitted, float clock_deg,
     publishMotorTuning({
         .target = target ? clockDeg(target->angle_rad) : 0.0f,
         .measured = online && std::isfinite(measured_rad) ? clockDeg(measured_rad) : 0.0f,
-        .feedback_current_raw = feedback.current_raw,
+        .feedback_effort = static_cast<float>(feedback.current_raw),
         .target_rpm = steering.target_rpm,
-        .feedback_rpm = feedback.speed_rpm,
-        .control = result,
+        .feedback_rpm = static_cast<float>(feedback.speed_rpm),
+        .command_effort = static_cast<float>(result.current),
+        .active = result.active,
         .source = input.source,
         .online = online
     }, wheel.steeringAnglePid());

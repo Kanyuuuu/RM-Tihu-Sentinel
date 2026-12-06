@@ -35,11 +35,13 @@ public:
         return feedback_;
     }
 
+    // 原装 P19 减速箱传动比。
+    static constexpr float GEAR_RATIO_P19 = 3591.0f / 187.0f;
+
     // 适用于原装 P19 减速箱。
     float outputSpeedRpm() const
     {
-        constexpr float ratio = 3591.0f / 187.0f;
-        return feedback_.speed_rpm / ratio;
+        return feedback_.speed_rpm / GEAR_RATIO_P19;
     }
 
 private:

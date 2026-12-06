@@ -1,6 +1,7 @@
 #include "swerve_kinematics.hpp"
 
 #include <cmath>
+#include <numbers>
 
 SwerveWheelTarget solveSwerveWheel(
     const ChassisVelocity& velocity,
@@ -20,7 +21,7 @@ SwerveWheelTarget solveSwerveWheel(
 
 namespace
 {
-constexpr float PI = 3.14159265358979323846f;
+constexpr float PI = std::numbers::pi_v<float>;
 constexpr float TWO_PI = 2.0f * PI;
 }
 
@@ -70,4 +71,45 @@ SwerveWheelTarget optimizeSwerveTarget(
     target.angle_rad = wrapAngleRad(target.angle_rad);
 
     return target;
+}
+
+ChassisVelocity referenceToBody(ChassisVelocity input, float reference_in_body_rad, float wz)
+{
+    const float c = std::cos(reference_in_body_rad);
+    const float s = std::sin(reference_in_body_rad);
+    return {c * input.vx - s * input.vy, s * input.vx + c * input.vy, wz};
+}
+
+std::optional<ChassisVelocity> estimateBodyVelocity(const std::array<WheelMotion, 4>& wheels)
+{
+    WheelPosition center{};
+    for (const auto& wheel : wheels)
+    {
+        center.x_m += wheel.position.x_m / wheels.size();
+        center.y_m += wheel.position.y_m / wheels.size();
+    }
+
+    // 轮位减去中心后，平移项在角速度的最小二乘方程中抵消。
+    float mean_vx = 0.0f;
+    float mean_vy = 0.0f;
+    float moment = 0.0f;
+    float radius_squared_sum = 0.0f;
+    for (const auto& wheel : wheels)
+    {
+        const float x = wheel.position.x_m - center.x_m;
+        const float y = wheel.position.y_m - center.y_m;
+        const float wheel_vx = wheel.speed_mps * std::cos(wheel.angle_rad);
+        const float wheel_vy = wheel.speed_mps * std::sin(wheel.angle_rad);
+        mean_vx += wheel_vx / wheels.size();
+        mean_vy += wheel_vy / wheels.size();
+        moment += x * wheel_vy - y * wheel_vx;
+        radius_squared_sum += x * x + y * y;
+    }
+    if (!(radius_squared_sum > 0.0f))
+        return std::nullopt;
+    const float wz = moment / radius_squared_sum;
+    const ChassisVelocity velocity{mean_vx + wz * center.y_m, mean_vy - wz * center.x_m, wz};
+    if (!std::isfinite(velocity.vx) || !std::isfinite(velocity.vy) || !std::isfinite(wz))
+        return std::nullopt;
+    return velocity;
 }

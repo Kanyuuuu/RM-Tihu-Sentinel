@@ -3,7 +3,6 @@
 #include <cstdint>
 
 #include "User/Algorithm/swerve_kinematics.hpp"
-#include "User/Config/chassis_build.hpp"
 
 // 通信侧、任务和底盘共同使用的模式定义。
 enum class ChassisMode : uint8_t
@@ -22,7 +21,8 @@ struct ChassisCommand
 {
     ChassisMode mode = ChassisMode::NoForce;
 
-    // 车体系：vx 向前、vy 向左，单位 m/s；
+    // Independent 的平移量在车体系，Spin 在进入时的车头坐标系。
+    // vx 向前、vy 向左，单位 m/s；
     // wz 逆时针为正，单位 rad/s。
     ChassisVelocity velocity{};
 
@@ -35,10 +35,4 @@ struct ChassisCommand
 
     // 外部运行请求；是否实际执行由底盘决定。
     bool enabled = false;
-
-#if CHASSIS_SPEED_TUNING
-    float debug_speed_stick = 0.0f;  // 右杆纵轴，范围 [-1, 1]。
-#elif CHASSIS_ANGLE_TUNING
-    float debug_clock_deg = 0.0f;    // 左杆钟面方向，单位为度。
-#endif
 };

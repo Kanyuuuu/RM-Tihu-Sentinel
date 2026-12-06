@@ -1,17 +1,27 @@
 #include "cmsis_os.h"
 #include "imu_task.hpp"
 
-#include "User/BSP/bsp_imu_heater.hpp"
-
+#include "User/App/board.hpp"
 #include "User/Module/IMU.hpp"
-#include "User/Module/Vofa.hpp"
-
-#include "tim.h"
+#include "User/Platform/sync.hpp"
+#include "User/Platform/time.hpp"
 
 static constexpr float TARGET_TEMP_C = 40.0f;
 static constexpr float RAD_TO_DEG = 57.2957795f;
 
-static IMU imu_module{bmi088(), setImuHeaterDuty};
+static IMU imu_module{board::imuSensor(), board::setImuHeaterDuty};
+
+namespace
+{
+platform::LatestValue<HeadingSample> latest_heading;
+}
+
+HeadingSample readImuHeading()
+{
+    HeadingSample sample{};
+    latest_heading.peek(sample);
+    return sample;
+}
 
 extern "C" void IMU_Task(void* argument)
 {
@@ -20,11 +30,11 @@ extern "C" void IMU_Task(void* argument)
     BMI088::InitResult imu_init_result =
         BMI088::InitResult::AccelSpiError;
 
-    imu_init_result = bmi088().init();
+    imu_init_result = board::imuSensor().init();
 
     if (imu_init_result != BMI088::InitResult::Ok)
     {
-        setImuHeaterDuty(0.0f);
+        board::setImuHeaterDuty(0.0f);
 
         for (;;)
         {
@@ -39,13 +49,15 @@ extern "C" void IMU_Task(void* argument)
         imu_module.updateTemperature(TARGET_TEMP_C);
         imu_module.sampleMotion();
 
-        const uint32_t motion_tick =
-            __HAL_TIM_GET_COUNTER(&htim2);
+        const uint32_t motion_tick = platform::highResTick();
 
         imu_module.updateGyroBias(TARGET_TEMP_C);
         imu_module.updateAttitude(motion_tick);
 
         const IMU::Data imu_data = imu_module.snapshot();
+        const HeadingSample sample{imu_data.yaw, imu_data.gyro.z, imu_data.sample_time_ms,
+                                   imu_data.attitude_valid};
+        latest_heading.publish(sample);
 
         // // 保留必要的调试显示，角度单位为度。
         // vofa.set(0, imu_data.temperature_c);
