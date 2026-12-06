@@ -1,6 +1,7 @@
 #include "swerve_kinematics.hpp"
 
 #include <cmath>
+#include <numbers>
 
 SwerveWheelTarget solveSwerveWheel(
     const ChassisVelocity& velocity,
@@ -20,7 +21,7 @@ SwerveWheelTarget solveSwerveWheel(
 
 namespace
 {
-constexpr float PI = 3.14159265358979323846f;
+constexpr float PI = std::numbers::pi_v<float>;
 constexpr float TWO_PI = 2.0f * PI;
 }
 

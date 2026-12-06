@@ -34,7 +34,7 @@ void SwerveModule::updateSteeringFeedback(const CanRxFrame& rx)
     }
 
     constexpr int32_t COUNTS_PER_TURN = 8192;
-    constexpr float RAD_PER_COUNT = 2.0f * 3.14159265358979323846f / COUNTS_PER_TURN;
+    constexpr float RAD_PER_COUNT = 2.0f * std::numbers::pi_v<float> / COUNTS_PER_TURN;
     const int32_t angle_raw = steering_.feedback().angle_raw;
     const bool angle_valid = angle_raw < COUNTS_PER_TURN &&
         config_.steering_zero_raw < COUNTS_PER_TURN &&
@@ -122,7 +122,7 @@ int16_t SwerveModule::updateDriveControl(
         (chassis_config::geometry::WHEEL_RADIUS_M > 0.0f &&
          chassis_config::geometry::DRIVE_GEAR_RATIO > 0.0f)
         ? (60.0f * chassis_config::geometry::DRIVE_GEAR_RATIO /
-           (2.0f * 3.14159265358979323846f *
+           (2.0f * std::numbers::pi_v<float> *
             chassis_config::geometry::WHEEL_RADIUS_M))
         : 0.0f;
 
@@ -219,7 +219,7 @@ SteeringControlResult SwerveModule::updateSteeringControl(
     );
 
     constexpr float RAD_S_TO_RPM =
-        60.0f / (2.0f * 3.14159265358979323846f);
+        60.0f / (2.0f * std::numbers::pi_v<float>);
 
     // 换算成电机坐标下的 RPM。
     const float target_rpm =

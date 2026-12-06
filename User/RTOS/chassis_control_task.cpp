@@ -9,6 +9,7 @@
 #ifdef CHASSIS_MOTION_TRACE
 #include "User/Debug/chassis_motion_trace.hpp"
 #endif
+#include "User/Platform/time.hpp"
 #include "User/RTOS/comm_service_task.hpp"
 
 namespace
@@ -56,7 +57,7 @@ extern "C" void Chassis_Control_Task(void* argument)
 
         // 在读取反馈之后取时，避免新反馈的时间戳晚于检查时刻。
         const HeadingSample heading = readImuHeading();
-        const uint32_t now_ms = HAL_GetTick();
+        const uint32_t now_ms = platform::nowMs();
 
         if (now_ms - command.received_at_ms >= chassis_config::timing::COMMAND_TIMEOUT_MS)
         {

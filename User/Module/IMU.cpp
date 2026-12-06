@@ -1,6 +1,5 @@
 #include "IMU.hpp"
-#include "main.h"
-#include "tim.h"
+#include "User/Platform/time.hpp"
 #include <cmath>
 
 IMU::IMU(BMI088& device, HeaterOutput heater_output)
@@ -32,7 +31,7 @@ bool IMU::sampleMotion()
     const BMI088::MotionData& motion = device_.motion();
 
     // 记录读取完成时刻。
-    data_.sample_time_ms = HAL_GetTick();
+    data_.sample_time_ms = platform::nowMs();
 
     data_.accel = {
         motion.accel.x,
@@ -155,8 +154,7 @@ void IMU::updateAttitude(uint32_t timer_tick)
 
         last_attitude_tick_ = timer_tick;
 
-        attitude_dt_ =
-            static_cast<float>(elapsed_ticks) / TIM2_COUNTER_HZ;
+        attitude_dt_ = platform::ticksToSeconds(elapsed_ticks);
 
         if (attitude_dt_ <= 0.0f || attitude_dt_ > 0.05f)
         {
@@ -196,7 +194,7 @@ void IMU::updateTemperature(float target_temperature_c)
 {
     constexpr uint32_t CONTROL_PERIOD_MS = 1500;
 
-    const uint32_t now_ms = HAL_GetTick();
+    const uint32_t now_ms = platform::nowMs();
 
     // 首次调用建立计时基准。
     if (!temperature_control_started_)
@@ -213,7 +211,7 @@ void IMU::updateTemperature(float target_temperature_c)
 
     const bool read_ok = device_.readTemperature();
 
-    const uint32_t control_time_ms = HAL_GetTick();
+    const uint32_t control_time_ms = platform::nowMs();
     const float dt =
         static_cast<float>(
             control_time_ms - last_temp_control_ms_

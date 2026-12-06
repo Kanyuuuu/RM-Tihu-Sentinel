@@ -3,6 +3,8 @@
 #include <cstdint>
 
 #include "stm32f4xx_hal.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include "tim.h"
 
 namespace platform
@@ -12,6 +14,24 @@ inline constexpr uint32_t HIGH_RES_TICK_HZ = TIM2_COUNTER_HZ;
 inline uint32_t nowMs() noexcept
 {
     return HAL_GetTick();
+}
+
+// 调度器运行中让出 CPU，调度器未启动时回退 HAL_Delay。
+inline void delayMs(uint32_t ms) noexcept
+{
+    if (ms == 0U)
+    {
+        return;
+    }
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING)
+    {
+        const TickType_t ticks = pdMS_TO_TICKS(ms);
+        vTaskDelay(ticks > 0 ? ticks : 1);
+    }
+    else
+    {
+        HAL_Delay(ms);
+    }
 }
 
 inline uint32_t highResTick() noexcept

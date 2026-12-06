@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "User/Algorithm/swerve_kinematics.hpp"
 #include "User/Control/pid.hpp"
+#include "User/Device/M3508.hpp"
 
 // 一个安装位置对应一条配置，不保存运行状态。
 struct SwerveModuleConfig
@@ -37,7 +38,7 @@ inline constexpr float TRACK_WIDTH_M = 0.30f;
 inline constexpr float WHEEL_RADIUS_M = 0.0f;
 
 // 沿用当前 M3508 驱动中的原装减速箱参数。
-inline constexpr float DRIVE_GEAR_RATIO = 3591.0f / 187.0f;
+inline constexpr float DRIVE_GEAR_RATIO = M3508::GEAR_RATIO_P19;
 
 inline constexpr float HALF_LENGTH_M = WHEELBASE_M * 0.5f;
 inline constexpr float HALF_WIDTH_M = TRACK_WIDTH_M * 0.5f;
