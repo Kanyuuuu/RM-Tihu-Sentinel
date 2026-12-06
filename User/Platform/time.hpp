@@ -25,8 +25,8 @@ inline void delayMs(uint32_t ms) noexcept
     }
     if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING)
     {
-        const TickType_t ticks = pdMS_TO_TICKS(ms);
-        vTaskDelay(ticks > 0 ? ticks : 1);
+        // +1 tick 补偿当前不完整节拍，保证至少等待 ms 毫秒（与 HAL_Delay 下界语义一致）。
+        vTaskDelay(pdMS_TO_TICKS(ms) + 1);
     }
     else
     {

@@ -4,6 +4,7 @@
 #include "main.h"
 #include "User/Config/dm4310_debug_config.hpp"
 #include "User/Debug/motor_tuning_sample.hpp"
+#include "User/Platform/time.hpp"
 
 #include <cstdint>
 #include <numbers>
@@ -46,7 +47,7 @@ void readRemote()
         if (board::remote().parse(data.data, data.length))
             last_rx_ms = data.received_at_ms;
     }
-    if (last_rx_ms && HAL_GetTick() - *last_rx_ms >= REMOTE_TIMEOUT_MS)
+    if (last_rx_ms && platform::nowMs() - *last_rx_ms >= REMOTE_TIMEOUT_MS)
         last_rx_ms.reset();
     dm4310_watch.remote_online = last_rx_ms.has_value();
 }
@@ -91,7 +92,7 @@ uint32_t readFeedback(CanRxSlot& slot)
     return dt_ms;
 }
 
-bool nextFrame(CanFrame& tx, uint32_t dt_ms, bool online, tuning_input::SpeedRequest request)
+bool nextFrame(CanFrame& tx, uint32_t dt_ms, tuning_input::SpeedRequest request)
 {
     const auto status = dm4310_watch.status;
     if (request.enabled && status == 1)
@@ -106,8 +107,7 @@ bool nextFrame(CanFrame& tx, uint32_t dt_ms, bool online, tuning_input::SpeedReq
     dm4310_watch.torque_command_nm = 0;
     if (request.enabled)
         return motor.makeActionFrame(tx, DM4310::Action::Enable);
-    if (status == 0xFF || (online && status == 0))
-        return motor.makeStatusRequest(tx);
+    // 非使能态统一发送 Disable：兼容全版本达妙固件，既保安全又必定触发状态回包。
     return motor.makeActionFrame(tx, DM4310::Action::Disable);
 }
 
@@ -122,7 +122,7 @@ void controlCycle(BspCan& can, CanRxSlot& slot)
     const auto& rc = board::remote().getNormalizedRC();
     const auto input = tuning_input::read(names.rpm, rc.right_y * MAX_RPM);
     const uint8_t status = dm4310_watch.status;
-    const bool online = status != 0xFF && HAL_GetTick() - dm4310_watch.last_rx_ms <= FEEDBACK_TIMEOUT_MS;
+    const bool online = status != 0xFF && platform::nowMs() - dm4310_watch.last_rx_ms <= FEEDBACK_TIMEOUT_MS;
     const bool permitted = dm4310_watch.remote_online && rc.s2 == DR16Receiver::SW_MID &&
                            online && status <= 1 && dt_ms <= FEEDBACK_TIMEOUT_MS &&
                            !(previous_status == 1 && status == 0) && tx_ok;
@@ -136,7 +136,7 @@ void controlCycle(BspCan& can, CanRxSlot& slot)
     }
 
     CanFrame tx;
-    tx_ok = nextFrame(tx, dt_ms, online, request) && can.sendFrame(tx);
+    tx_ok = nextFrame(tx, dt_ms, request) && can.sendFrame(tx);
     if (!tx_ok)
     {
         ++dm4310_watch.tx_failed;
@@ -184,36 +184,9 @@ extern "C" void Chassis_Control_Task(void*)
     static_assert(period_ticks > 0);
     uint32_t wake_tick = osKernelGetTickCount();
 
-// 电机使能
-CanFrame en_frame(0x01, 8);
-const uint8_t en_data[8] = {
-    0xFF, 0xFF, 0xFF, 0xFF,
-    0xFF, 0xFF, 0xFF, 0xFC
-};
-memcpy(en_frame.data, en_data, 8);
-
-// 电机运动：MIT 模式，目标速度 50 RPM
-CanFrame work_frame(0x01, 8);
-
-const uint8_t work_data[8] = {
-    0x7F, 0xFF, 0x96, 0x40,
-    0x00, 0x19, 0x97, 0xFF
-};
-
-memcpy(work_frame.data, work_data, 8);
-
-// 电机失能
-CanFrame stop_frame(0x01, 8);
-const uint8_t stop_data[8] = {
-    0xFF, 0xFF, 0xFF, 0xFF,
-    0xFF, 0xFF, 0xFF, 0xFD
-};
-memcpy(stop_frame.data, stop_data, 8);
-    can.sendFrame(en_frame);
     for (;;)
     {
-        can.sendFrame(work_frame);
-        // controlCycle(can, *slot);
+        controlCycle(can, *slot);
         wake_tick += period_ticks;
         if (osDelayUntil(wake_tick) != osOK)
             wake_tick = osKernelGetTickCount();
