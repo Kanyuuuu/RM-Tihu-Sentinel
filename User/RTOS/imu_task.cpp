@@ -46,8 +46,8 @@ extern "C" void IMU_Task(void* argument)
 
     for (;;)
     {
-        imu_module.updateTemperature(TARGET_TEMP_C);
-        imu_module.sampleMotion();
+        imu_module.updateTemperature(TARGET_TEMP_C, platform::nowMs());
+        imu_module.sampleMotion(platform::nowMs());
 
         const uint32_t motion_tick = platform::highResTick();
 

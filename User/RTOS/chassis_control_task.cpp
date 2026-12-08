@@ -58,13 +58,15 @@ extern "C" void Chassis_Control_Task(void* argument)
         // 在读取反馈之后取时，避免新反馈的时间戳晚于检查时刻。
         const HeadingSample heading = readImuHeading();
         const uint32_t now_ms = platform::nowMs();
+        const uint32_t now_tick = platform::highResTick();
 
         if (now_ms - command.received_at_ms >= chassis_config::timing::COMMAND_TIMEOUT_MS)
         {
             command_fresh = false;
         }
 
-        const auto currents = chassis.runControlCycle(command, command_fresh, now_ms, heading);
+        const auto currents = chassis.runControlCycle(
+            command, command_fresh, now_ms, now_tick, heading);
         const auto output = chassis.sendOutput(currents);
 
         chassis.updateStatus(command, command_fresh, now_ms, output);

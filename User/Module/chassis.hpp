@@ -7,7 +7,7 @@
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
 #include "User/Module/heading_sample.hpp"
-#include "User/Platform/time.hpp"
+#include "User/Platform/delta_timer.hpp"
 
 // 本次输出的打包结果，以及两张 CAN 帧各自的提交结果。
 struct ChassisOutputResult
@@ -55,8 +55,8 @@ public:
     using Currents = std::array<WheelCurrent, 4>;
 
     // 通过构造函数显式注入依赖：转向总线、驱动总线和四轮配置（配置须比底盘对象活得更久）。
-    Chassis(BspCan& steering_bus,
-            BspCan& drive_bus,
+    Chassis(ICanBus& steering_bus,
+            ICanBus& drive_bus,
             const std::array<SwerveModuleConfig, 4>& module_configs);
 
     // 初始化：绑定各舵轮模块的反馈接收槽位。失败返回 false，由调用方决定错误处理。
@@ -66,8 +66,9 @@ public:
     void updateFeedback();
 
     // 执行本周期底盘控制流程，返回四组电流给定。
-    Currents runControlCycle(const ChassisCommand& command, bool command_fresh, uint32_t now_ms,
-                               const HeadingSample& heading = {});
+    Currents runControlCycle(const ChassisCommand& command, bool command_fresh,
+                             uint32_t now_ms, uint32_t now_tick,
+                             const HeadingSample& heading = {});
 
     // 将传入的四组给定打包并提交到 CAN。
     ChassisOutputResult sendOutput(const Currents& currents);
@@ -88,8 +89,8 @@ private:
     void resetControl();
 
     // 外部依赖：由装配层/任务通过构造函数注入。
-    BspCan& steering_bus_;
-    BspCan& drive_bus_;
+    ICanBus& steering_bus_;
+    ICanBus& drive_bus_;
 
     // 拥有的对象：四个舵轮模块。
     // 顺序固定为左前、右前、右后、左后。
@@ -102,7 +103,7 @@ private:
     ChassisVelocity control_velocity_{};
 
     // 控制计时：用于计算电机闭环的实际时间间隔。
-    platform::DeltaTimer control_timer_{chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS};
+    platform::TickDeltaTimer control_timer_{chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS};
 
     // 在每次实际提交后更新，发布状态和复位 PID 时都保留累计值。
     uint32_t drive_submit_failures_ = 0;

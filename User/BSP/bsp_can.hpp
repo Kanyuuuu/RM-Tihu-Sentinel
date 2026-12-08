@@ -1,111 +1,91 @@
 #pragma once
 
-#include <cstddef>
-#include <cstring>
+#include <atomic>
 #include <cstdint>
+
 #include "stm32f4xx_hal.h"
+#include "User/BSP/can_bus.hpp"
 
-
-struct CanFrame {
-    uint32_t id;
-    uint8_t  data[8];
-    uint8_t  dlc;
-    bool     is_extended = false;
-
-        // 构造函数
-    CanFrame(uint32_t _id = 0, uint8_t _dlc = 8) : id(_id), dlc(_dlc) {
-        memset(data, 0, 8);
-    }
-};
-
-// FIFO 中的一个元素。
-// 时间戳记录中断取到该帧的时刻。
-struct CanRxFrame
-{
-    CanFrame frame{};
-    uint32_t received_at_ms = 0;
-};
-
-// 一个设备独占的接收槽位。
-class CanRxSlot
+class BspCan : public ICanBus
 {
 public:
-    // 第一版为 1；以后可改为 4 等其他正整数。
-    static constexpr uint32_t CAPACITY = 1;
-
-    static_assert(
-        CAPACITY > 0,
-        "CAN RX FIFO capacity must be positive"
-    );
-
-    CanRxSlot() = default;
-
-    // // 通过指针访问，不能复制出另一份接收状态。
-    CanRxSlot(const CanRxSlot&) = delete;
-    CanRxSlot& operator=(const CanRxSlot&) = delete;
-
-    // 仅在所属设备的任务上下文中调用。
-    // 成功取出最旧的一帧并返回 true。
-    // FIFO 为空时返回 false，不修改 out。
-    bool dequeue(CanRxFrame& out);
-
-private:
-    friend class BspCan;
-
-    // 仅由所属 CAN 的接收中断调用。
-    // FIFO 满时覆盖最旧帧。
-    void enqueueFromISR(const CanRxFrame& rx);
-
-    CanRxFrame buffer_[CAPACITY]{};
-
-    uint32_t read_index_ = 0;
-    uint32_t write_index_ = 0;
-    uint32_t count_ = 0;
-};
-
-class BspCan
-{
-public:
-    static constexpr std::size_t MAX_RX_SLOTS = 12;
-    static constexpr uint32_t MAX_STD_ID = 0x7FFu;
-
     enum class StartResult : uint8_t
     {
         Ok, Can1FilterFailed, Can2FilterFailed, Can1StartFailed, Can2StartFailed,
         Can1RxNotificationFailed, Can2RxNotificationFailed
     };
 
-    static constexpr bool isValidStdId(uint32_t id)
+    // CAN 总线运行统计与健康快照，供安全监控和调试观测使用。
+    struct Stats
     {
-        return id <= MAX_STD_ID;
-    }
+        uint32_t rx_frames = 0;           // 收到有效标准数据帧次数
+        uint32_t rx_unmatched = 0;        // 未绑定路由而被丢弃的标准帧次数
+        uint32_t rx_fifo_overruns = 0;    // 硬件 RX FIFO0 溢出次数
+        uint32_t tx_mailbox_full = 0;     // 发送时硬件 3 邮箱全满次数
+        uint32_t tx_errors = 0;           // 参数非法、恢复中或 HAL 提交失败次数
+        uint32_t bus_off_recoveries = 0;  // 软件触发 Bus-Off 恢复的次数
+        uint32_t last_hal_error = 0;      // 最近一次错误回调记录的 HAL 错误码
+        bool bus_off = false;             // 查询瞬间硬件 ESR.BOFF 状态
+    };
+
+    static_assert(
+        std::atomic<bool>::is_always_lock_free,
+        "BspCan recovery guard requires lock-free atomic<bool>"
+    );
 
     // 在任务启动前调用一次。返回第一个失败的步骤。
     static StartResult startBuses();
     explicit BspCan(CAN_HandleTypeDef* hcan);
 
-    // 立即尝试提交标准数据帧（内部加任务级临界区保护）；参数无效或发送邮箱满时返回 false。
-    bool sendFrame(const CanFrame& frame);
+    // 立即尝试提交标准数据帧（内部加任务级临界区保护）；参数无效、恢复中或邮箱满时返回 false。
+    bool sendFrame(const CanFrame& frame) override;
 
-    // 按标准帧 ID 打开或复用接收槽位（任意 0x000~0x7FF，不区分电机协议）。
-    // 相同 ID 重复打开返回同一个邮箱，每个 ID 应只由一个设备消费。
-    // ID 无效或本总线槽位已满时返回 nullptr。
-    CanRxSlot* openMailbox(uint32_t std_id);
+    // 显式引入基类便捷重载 subscribe(std_id, CanMailbox&)。
+    using ICanBus::subscribe;
+
+    // 按标准帧 ID 独占订阅接收回调（0x000~0x7FF）。
+    // ID 无效、回调为空、已被占用或本总线路由表已满时返回 false。
+    bool subscribe(uint32_t std_id, RxCallback callback, void* context) override;
+
+    // 查询硬件当前是否处于 Bus-Off 状态。
+    bool isBusOff() const;
+
+    // 仅在任务上下文调用（禁止在临界区或中断中调用）：
+    // 若硬件处于 Bus-Off，按 RM0090 流程执行 Stop -> Start 尝试恢复总线。
+    // 非 Bus-Off 或恢复成功返回 true；硬件句柄无效、并发恢复中或重启失败返回 false。
+    bool recoverIfBusOff();
+
+    // 获取当前总线运行统计快照。
+    Stats stats() const;
 
     void onRxInterrupt();
+    void onErrorInterrupt();
 
 private:
-    struct RxEntry
+    struct RouteTarget
     {
-        uint32_t std_id = 0;
-        CanRxSlot slot{};
+        RxCallback callback = nullptr;
+        void* context = nullptr;
     };
 
-    CanRxSlot* findMailbox(uint32_t std_id);
+    // 返回匹配 std_id 的路由下标；未找到返回 route_count_。
+    std::size_t findRouteIndex(uint32_t std_id) const;
 
     CAN_HandleTypeDef* hcan_;
-    RxEntry rx_entries_[MAX_RX_SLOTS]{};
-    std::size_t rx_count_ = 0;
+
+    // ID 数组与目标数组分离存放，提升中断查表时的缓存局部性。
+    uint32_t route_ids_[MAX_RX_ROUTES]{};
+    RouteTarget route_targets_[MAX_RX_ROUTES]{};
+    std::size_t route_count_ = 0;
+
+    std::atomic<bool> recovering_{false};
+    uint32_t rx_frames_ = 0;
+    uint32_t rx_unmatched_ = 0;
+    uint32_t rx_fifo_overruns_ = 0;
+    uint32_t tx_mailbox_full_ = 0;
+    uint32_t tx_errors_ = 0;
+    uint32_t bus_off_recoveries_ = 0;
+    uint32_t last_hal_error_ = 0;
 };
 
 BspCan& can1();

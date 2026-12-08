@@ -233,11 +233,10 @@ SteeringControlResult SwerveModule::updateSteeringControl(
 }
 
 bool SwerveModule::bindFeedbackMailboxes(
-    BspCan& steering_bus,
-    BspCan& drive_bus)
+    ICanBus& steering_bus,
+    ICanBus& drive_bus)
 {
-    if (steering_mailbox_ != nullptr ||
-        drive_mailbox_ != nullptr)
+    if (mailboxes_bound_)
     {
         return false;
     }
@@ -247,20 +246,13 @@ bool SwerveModule::bindFeedbackMailboxes(
         return false;
     }
 
-    CanRxSlot* steering_rx =
-        steering_bus.openMailbox(steering_.feedbackId());
-
-    CanRxSlot* drive_rx =
-        drive_bus.openMailbox(drive_.feedbackId());
-
-    if (steering_rx == nullptr || drive_rx == nullptr)
+    if (!steering_bus.subscribe(steering_.feedbackId(), steering_rx_) ||
+        !drive_bus.subscribe(drive_.feedbackId(), drive_rx_))
     {
         return false;
     }
 
-    steering_mailbox_ = steering_rx;
-    drive_mailbox_ = drive_rx;
-
+    mailboxes_bound_ = true;
     return true;
 }
 
@@ -268,26 +260,14 @@ void SwerveModule::updateFeedback()
 {
     CanRxFrame rx{};
 
-    if (steering_mailbox_ != nullptr)
+    if (steering_rx_.take(rx))
     {
-        for (uint32_t i = 0;
-             i < CanRxSlot::CAPACITY &&
-             steering_mailbox_->dequeue(rx);
-             ++i)
-        {
-            updateSteeringFeedback(rx);
-        }
+        updateSteeringFeedback(rx);
     }
 
-    if (drive_mailbox_ != nullptr)
+    if (drive_rx_.take(rx))
     {
-        for (uint32_t i = 0;
-             i < CanRxSlot::CAPACITY &&
-             drive_mailbox_->dequeue(rx);
-             ++i)
-        {
-            updateDriveFeedback(rx);
-        }
+        updateDriveFeedback(rx);
     }
 }
 

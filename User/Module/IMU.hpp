@@ -4,7 +4,7 @@
 
 #include "User/Algorithm/mahony.hpp"
 #include "User/Control/pid.hpp"
-#include "User/Device/bmi088.hpp"
+#include "User/Device/imu_sensor.hpp"
 
 class IMU
 {
@@ -56,17 +56,17 @@ public:
     // 加热输出接口，参数为归一化占空比。
     using HeaterOutput = void (*)(float duty);
 
-    // 构造时绑定依赖；BMI088 的初始化由所属任务完成。
-    IMU(BMI088& device, HeaterOutput heater_output);
+    // 构造时绑定依赖；传感器硬件初始化由所属任务完成。
+    IMU(ImuSensor& device, HeaterOutput heater_output);
 
     // 周期执行：由所属任务依次调用。
 
     // 更新温控，内部按 1500 ms 间隔执行。
-    // target_temperature_c 单位为 ℃。
-    void updateTemperature(float target_temperature_c);
+    // target_temperature_c 单位为 ℃，now_ms 为当前毫秒时基。
+    void updateTemperature(float target_temperature_c, uint32_t now_ms);
 
-    // 读取运动数据，返回本次读取是否成功。
-    bool sampleMotion();
+    // 读取运动数据，返回本次读取是否成功；成功时记录 now_ms 为采样时间。
+    bool sampleMotion(uint32_t now_ms);
 
     // 采样后更新零偏标定及校正后的角速度。
     // target_temperature_c 为标定所需的目标温度，单位 ℃。
@@ -88,7 +88,7 @@ public:
 
 private:
     // 外部依赖：传感器对象与加热输出接口。
-    BMI088& device_;
+    ImuSensor& device_;
     HeaterOutput heater_output_;
 
     // 拥有的算法与控制器。

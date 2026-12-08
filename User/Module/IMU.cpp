@@ -1,8 +1,8 @@
 #include "IMU.hpp"
-#include "User/Platform/time.hpp"
+#include "User/Platform/delta_timer.hpp"
 #include <cmath>
 
-IMU::IMU(BMI088& device, HeaterOutput heater_output)
+IMU::IMU(ImuSensor& device, HeaterOutput heater_output)
     : device_(device),
       heater_output_(heater_output)
 {
@@ -13,7 +13,7 @@ IMU::Data IMU::snapshot() const
     return data_;
 }
 
-bool IMU::sampleMotion()
+bool IMU::sampleMotion(uint32_t now_ms)
 {
     // 序号记录每次采样尝试，包括失败的情况。
     ++data_.sequence;
@@ -28,10 +28,10 @@ bool IMU::sampleMotion()
         return false;
     }
 
-    const BMI088::MotionData& motion = device_.motion();
+    const ImuSensor::MotionData& motion = device_.motion();
 
-    // 记录读取完成时刻。
-    data_.sample_time_ms = platform::nowMs();
+    // 记录采样时刻。
+    data_.sample_time_ms = now_ms;
 
     data_.accel = {
         motion.accel.x,
@@ -190,11 +190,9 @@ float IMU::attitudeDt() const
     return attitude_dt_;
 }
 
-void IMU::updateTemperature(float target_temperature_c)
+void IMU::updateTemperature(float target_temperature_c, uint32_t now_ms)
 {
     constexpr uint32_t CONTROL_PERIOD_MS = 1500;
-
-    const uint32_t now_ms = platform::nowMs();
 
     // 首次调用建立计时基准。
     if (!temperature_control_started_)
@@ -211,20 +209,19 @@ void IMU::updateTemperature(float target_temperature_c)
 
     const bool read_ok = device_.readTemperature();
 
-    const uint32_t control_time_ms = platform::nowMs();
     const float dt =
         static_cast<float>(
-            control_time_ms - last_temp_control_ms_
+            now_ms - last_temp_control_ms_
         ) / 1000.0f;
 
-    last_temp_control_ms_ = control_time_ms;
+    last_temp_control_ms_ = now_ms;
 
     data_.temperature_valid = read_ok;
 
     if (read_ok)
     {
         data_.temperature_c = device_.temperatureC();
-        data_.temperature_time_ms = control_time_ms;
+        data_.temperature_time_ms = now_ms;
 
         data_.heater_duty = temperature_pid_.update(
             target_temperature_c,

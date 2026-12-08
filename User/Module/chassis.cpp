@@ -15,8 +15,8 @@ constexpr bool supportedMotorAddresses()
         const M3508 drive{wheel.drive_id};
         const GM6020 steering{wheel.steering_id};
         if (!drive.hasValidId() || !steering.hasValidId() ||
-            !BspCan::isValidStdId(drive.feedbackId()) ||
-            !BspCan::isValidStdId(steering.feedbackId()))
+            !ICanBus::isValidStdId(drive.feedbackId()) ||
+            !ICanBus::isValidStdId(steering.feedbackId()))
             return false;
     }
     return true;
@@ -27,7 +27,7 @@ constexpr bool fitsRxMailboxCapacity()
     constexpr std::size_t wheel_count = std::size(MODULES);
     const std::size_t needed =
         DRIVE_BUS == STEERING_BUS ? wheel_count * 2 : wheel_count;
-    return needed <= BspCan::MAX_RX_SLOTS;
+    return needed <= ICanBus::MAX_RX_ROUTES;
 }
 
 constexpr bool uniqueFeedbackAddresses()
@@ -69,8 +69,8 @@ static_assert(uniqueFeedbackAddresses(), "Duplicate motor feedback ID on the sam
 static_assert(oneCommandGroupPerAxis(), "Each axis must fit in a single CAN command frame");
 }
 
-Chassis::Chassis(BspCan& steering_bus,
-                 BspCan& drive_bus,
+Chassis::Chassis(ICanBus& steering_bus,
+                 ICanBus& drive_bus,
                  const std::array<SwerveModuleConfig, 4>& module_configs)
     : steering_bus_(steering_bus),
       drive_bus_(drive_bus),
@@ -183,7 +183,8 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
 }
 
 Chassis::Currents Chassis::runControlCycle(
-    const ChassisCommand& command, bool command_fresh, uint32_t now_ms, const HeadingSample& heading)
+    const ChassisCommand& command, bool command_fresh,
+    uint32_t now_ms, uint32_t now_tick, const HeadingSample& heading)
 {
     const auto previous_mode = mode_;
     mode_ = resolveMode(command, command_fresh);
@@ -206,7 +207,7 @@ Chassis::Currents Chassis::runControlCycle(
         return {};
     }
 
-    const float dt_s = control_timer_.step();
+    const float dt_s = control_timer_.step(now_tick);
     if (mode_ == ChassisMode::Spin)
     {
         if (previous_mode != ChassisMode::Spin)

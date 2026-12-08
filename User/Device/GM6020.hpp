@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include "User/BSP/bsp_can.hpp"
+#include "User/BSP/can_bus.hpp"
 
 class GM6020
 {

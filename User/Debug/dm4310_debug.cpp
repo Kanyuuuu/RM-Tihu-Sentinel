@@ -35,6 +35,7 @@ namespace
 {
 using namespace dm4310_debug_config;
 DM4310 motor{MOTOR};
+CanMailbox motor_rx{};
 PID speed_pid{SPEED_PI};
 constexpr auto names = tuning_input::DRIVE_SPEED;
 
@@ -68,10 +69,10 @@ void updateGains()
 }
 
 // 返回相邻有效反馈的间隔。收到首帧前或本轮没有新样本时不积分。
-uint32_t readFeedback(CanRxSlot& slot)
+uint32_t readFeedback(CanMailbox& mailbox)
 {
     CanRxFrame rx{};
-    if (!slot.dequeue(rx))
+    if (!mailbox.take(rx))
         return 0;
     if (!motor.parseFeedbackFrame(rx.frame))
     {
@@ -111,11 +112,11 @@ bool nextFrame(CanFrame& tx, uint32_t dt_ms, tuning_input::SpeedRequest request)
     return motor.makeActionFrame(tx, DM4310::Action::Disable);
 }
 
-void controlCycle(BspCan& can, CanRxSlot& slot)
+void controlCycle(BspCan& can, CanMailbox& mailbox)
 {
     static bool tx_ok = true;
     const uint8_t previous_status = dm4310_watch.status;
-    const uint32_t dt_ms = readFeedback(slot);
+    const uint32_t dt_ms = readFeedback(mailbox);
     readRemote();
     updateGains();
 
@@ -173,8 +174,7 @@ extern "C" void Chassis_Control_Task(void*)
 {
     using namespace dm4310_debug_config;
     BspCan& can = BUS == chassis_config::modules::CanBus::Can1 ? board::can1() : board::can2();
-    CanRxSlot* slot = can.openMailbox(motor.feedbackId());
-    dm4310_watch.ready = slot != nullptr && motor.validConfig();
+    dm4310_watch.ready = motor.validConfig() && can.subscribe(motor.feedbackId(), motor_rx);
     if (!dm4310_watch.ready)
         osThreadExit();
     if (!board::remoteUart().startReceive())
@@ -186,7 +186,7 @@ extern "C" void Chassis_Control_Task(void*)
 
     for (;;)
     {
-        controlCycle(can, *slot);
+        controlCycle(can, motor_rx);
         wake_tick += period_ticks;
         if (osDelayUntil(wake_tick) != osOK)
             wake_tick = osKernelGetTickCount();
