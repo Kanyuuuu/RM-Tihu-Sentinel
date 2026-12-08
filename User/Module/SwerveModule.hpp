@@ -31,8 +31,8 @@ public:
 
     // 仅在初始化时调用一次，绑定两台电机的反馈接收槽位。
     bool bindFeedbackMailboxes(
-        BspCan& steering_bus,
-        BspCan& drive_bus
+        ICanBus& steering_bus,
+        ICanBus& drive_bus
     );
 
     // 将原始目标按实际舵向优化。反馈或标定无效时返回空目标。
@@ -110,9 +110,10 @@ private:
     GM6020 steering_;
     M3508 drive_;
 
-    // 接收连接：槽位由 CAN 对象拥有，本模块负责消费。
-    CanRxSlot* steering_mailbox_ = nullptr;
-    CanRxSlot* drive_mailbox_ = nullptr;
+    // 接收邮箱：按值由本模块持有，初始化时向 CAN 总线注册接收路由。
+    CanMailbox steering_rx_{};
+    CanMailbox drive_rx_{};
+    bool mailboxes_bound_ = false;
 
     // 拥有的控制器：驱动速度环、转向速度环、转向角度环。
     PID drive_speed_pid_{chassis_config::control::DRIVE_SPEED};

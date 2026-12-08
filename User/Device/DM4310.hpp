@@ -1,6 +1,6 @@
 #pragma once
 
-#include "User/BSP/bsp_can.hpp"
+#include "User/BSP/can_bus.hpp"
 
 // DM-J4310-2EC，经典 CAN 标准帧。每台电机使用本总线上独占的 Master ID。
 class DM4310

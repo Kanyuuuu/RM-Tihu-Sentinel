@@ -2,10 +2,14 @@
 
 #include <cstdint>
 #include "User/BSP/bsp_spi.hpp"
+#include "User/Device/imu_sensor.hpp"
 
-class BMI088
+class BMI088 : public ImuSensor
 {
 public:
+    using ImuSensor::MotionData;
+    using ImuSensor::Vector3;
+
     enum class InitResult : uint8_t
     {
         Ok,
@@ -17,23 +21,10 @@ public:
         GyroConfigMismatch
     };
 
-    struct Vector3
-    {
-        float x = 0.0f;
-        float y = 0.0f;
-        float z = 0.0f;
-    };
-
-    struct MotionData
-    {
-        Vector3 accel;  // m/s²
-        Vector3 gyro;   // rad/s
-    };
-
     // 读取一次加速度和角速度，成功时更新内部数据。
-    bool readMotion();
+    bool readMotion() override;
 
-    const MotionData& motion() const
+    const MotionData& motion() const override
     {
         return motion_;
     }
@@ -55,10 +46,10 @@ public:
     }
 
     // 从 BMI088 读取温度，成功时更新内部数据。
-    bool readTemperature();
+    bool readTemperature() override;
 
     // 最近一次成功读取的温度，单位：℃。
-    float temperatureC() const
+    float temperatureC() const override
     {
         return temperature_c_;
     }
