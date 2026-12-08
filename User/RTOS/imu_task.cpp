@@ -42,6 +42,8 @@ extern "C" void IMU_Task(void* argument)
         }
     }
 
+    constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(5);
+    static_assert(PERIOD_TICKS > 0);
     uint32_t wake_tick = osKernelGetTickCount();
 
     for (;;)
@@ -67,8 +69,12 @@ extern "C" void IMU_Task(void* argument)
         // vofa.set(5, imu_data.yaw * RAD_TO_DEG);
         // vofa.set(8, imu_data.attitude_valid ? 1.0f : 0.0f);
 
-        wake_tick += pdMS_TO_TICKS(5);
-        osDelayUntil(wake_tick);
+        wake_tick += PERIOD_TICKS;
+        if (osDelayUntil(wake_tick) != osOK)
+        {
+            osDelay(PERIOD_TICKS);
+            wake_tick = osKernelGetTickCount();
+        }
     }
 }
 

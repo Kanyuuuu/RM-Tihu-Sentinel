@@ -78,45 +78,66 @@ bool Mahony::update(float ax, float ay, float az,
     const float qy = q_.y;
     const float qz = q_.z;
 
+    constexpr float GRAVITY_MPS2 = 9.80665f;
+    // 动态加速度门控：相对 1g 偏差 <= 3% 全权重融合，3%~15% 线性衰减，>= 15% 纯陀螺仪积分。
+    constexpr float FULL_TRUST_ERR = 0.03f;
+    constexpr float ZERO_TRUST_ERR = 0.15f;
+
     if (accel_norm_sq > 1.0e-6f)
     {
-        // 将加速度归一化，只使用方向。
-        const float inv_accel_norm =
-            1.0f / std::sqrt(accel_norm_sq);
+        const float accel_norm = std::sqrt(accel_norm_sq);
+        const float rel_err = std::fabs(accel_norm - GRAVITY_MPS2) / GRAVITY_MPS2;
 
-        const float measured_x = ax * inv_accel_norm;
-        const float measured_y = ay * inv_accel_norm;
-        const float measured_z = az * inv_accel_norm;
+        float accel_weight = 0.0f;
+        if (rel_err <= FULL_TRUST_ERR)
+        {
+            accel_weight = 1.0f;
+        }
+        else if (rel_err < ZERO_TRUST_ERR)
+        {
+            accel_weight = (ZERO_TRUST_ERR - rel_err) / (ZERO_TRUST_ERR - FULL_TRUST_ERR);
+        }
 
-        // 用当前姿态估计世界坐标系 +Z 方向在传感器坐标系中的方向。
-        const float estimated_x =
-            2.0f * (qx * qz - qw * qy);
+        if (accel_weight > 0.0f)
+        {
+            // 将加速度归一化，只使用方向。
+            const float inv_accel_norm = 1.0f / accel_norm;
 
-        const float estimated_y =
-            2.0f * (qy * qz + qw * qx);
+            const float measured_x = ax * inv_accel_norm;
+            const float measured_y = ay * inv_accel_norm;
+            const float measured_z = az * inv_accel_norm;
 
-        const float estimated_z =
-            1.0f - 2.0f * (qx * qx + qy * qy);
+            // 用当前姿态估计世界坐标系 +Z 方向在传感器坐标系中的方向。
+            const float estimated_x =
+                2.0f * (qx * qz - qw * qy);
 
-        // 方向误差 = 测量方向 × 估计方向。
-        const float error_x =
-            measured_y * estimated_z -
-            measured_z * estimated_y;
+            const float estimated_y =
+                2.0f * (qy * qz + qw * qx);
 
-        const float error_y =
-            measured_z * estimated_x -
-            measured_x * estimated_z;
+            const float estimated_z =
+                1.0f - 2.0f * (qx * qx + qy * qy);
 
-        const float error_z =
-            measured_x * estimated_y -
-            measured_y * estimated_x;
+            // 方向误差 = 测量方向 × 估计方向。
+            const float error_x =
+                measured_y * estimated_z -
+                measured_z * estimated_y;
 
-        // 比例反馈修正角速度。
-        gx += kp_ * error_x;
-        gy += kp_ * error_y;
-        gz += kp_ * error_z;
+            const float error_y =
+                measured_z * estimated_x -
+                measured_x * estimated_z;
+
+            const float error_z =
+                measured_x * estimated_y -
+                measured_y * estimated_x;
+
+            // 按可信度加权的比例反馈修正角速度。
+            const float effective_kp = kp_ * accel_weight;
+            gx += effective_kp * error_x;
+            gy += effective_kp * error_y;
+            gz += effective_kp * error_z;
+        }
     }
-    // 加速度模长过小时，本次跳过加速度修正，只使用陀螺仪。
+    // 加速度模长过小或处于剧烈加减速/撞击时，本拍跳过加速度修正，只使用陀螺仪。
 
     // q_dot = 0.5 * q ⊗ [0, gx, gy, gz]
     const float half_dt = 0.5f * dt;

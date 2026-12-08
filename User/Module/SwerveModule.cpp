@@ -108,7 +108,8 @@ std::optional<SwerveWheelTarget> SwerveModule::prepareTarget(
         raw_target,
         current_angle_rad_,
         hold_angle_rad,
-        chassis_config::control::WHEEL_STOP_SPEED_MPS
+        chassis_config::control::WHEEL_STOP_SPEED_MPS,
+        chassis_config::control::STEERING_FLIP_HYSTERESIS_RAD
     );
     last_target_angle_rad_ = optimized_target.angle_rad;
     return optimized_target;

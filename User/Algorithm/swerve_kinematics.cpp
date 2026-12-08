@@ -1,5 +1,6 @@
 #include "swerve_kinematics.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -17,6 +18,34 @@ SwerveWheelTarget solveSwerveWheel(
     }
 
     return {speed_mps, std::atan2(wheel_vy, wheel_vx)};
+}
+
+void desaturateWheelTargets(
+    std::array<SwerveWheelTarget, 4>& targets,
+    float max_wheel_speed_mps)
+{
+    if (!std::isfinite(max_wheel_speed_mps) || max_wheel_speed_mps <= 0.0f)
+    {
+        return;
+    }
+
+    float max_speed = 0.0f;
+    for (const auto& target : targets)
+    {
+        if (std::isfinite(target.speed_mps))
+        {
+            max_speed = std::max(max_speed, std::fabs(target.speed_mps));
+        }
+    }
+
+    if (max_speed > max_wheel_speed_mps)
+    {
+        const float scale = max_wheel_speed_mps / max_speed;
+        for (auto& target : targets)
+        {
+            target.speed_mps *= scale;
+        }
+    }
 }
 
 namespace
@@ -45,7 +74,8 @@ SwerveWheelTarget optimizeSwerveTarget(
     SwerveWheelTarget target,
     float current_angle_rad,
     float previous_target_angle_rad,
-    float stop_speed_mps)
+    float stop_speed_mps,
+    float flip_hysteresis_rad)
 {
     // 停车时驱动速度归零，保持上一周期的目标舵向。
     if (std::fabs(target.speed_mps) <= stop_speed_mps)
@@ -56,19 +86,29 @@ SwerveWheelTarget optimizeSwerveTarget(
         };
     }
 
-    // 使用实际舵向计算最近的转动距离。
-    const float angle_error =
-        wrapAngleRad(target.angle_rad - current_angle_rad);
+    const float hysteresis = std::isfinite(flip_hysteresis_rad)
+        ? std::clamp(flip_hysteresis_rad, 0.0f, PI * 0.25f)
+        : 0.0f;
 
-    // 转动距离超过 90°，改用反向驱动。
-    // 舵向翻转 180° 与速度反号必须同时进行。
-    if (std::fabs(angle_error) > PI * 0.5f)
+    const float normal_angle = wrapAngleRad(target.angle_rad);
+    const float err_normal = std::fabs(wrapAngleRad(normal_angle - current_angle_rad));
+    const float prev_normal = std::fabs(wrapAngleRad(normal_angle - previous_target_angle_rad));
+
+    // 优先沿用与上一拍优化目标同侧的分支，仅当该侧距实际舵角超过 90° + hysteresis 时才翻转 180°。
+    const bool prefer_flipped_by_prev = prev_normal > PI * 0.5f;
+    const float flip_threshold = prefer_flipped_by_prev
+        ? (PI * 0.5f - hysteresis)
+        : (PI * 0.5f + hysteresis);
+
+    if (err_normal > flip_threshold)
     {
-        target.angle_rad += PI;
+        target.angle_rad = wrapAngleRad(normal_angle + PI);
         target.speed_mps = -target.speed_mps;
     }
-
-    target.angle_rad = wrapAngleRad(target.angle_rad);
+    else
+    {
+        target.angle_rad = normal_angle;
+    }
 
     return target;
 }

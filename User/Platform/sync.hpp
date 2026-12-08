@@ -56,27 +56,28 @@ public:
     {
         CriticalGuard guard;
         value_ = value;
-        has_value_ = true;
+        published_ = true;
+        unread_ = true;
     }
 
     // 有新值时写出到 out、清除待消费标记并返回 true；否则保持 out 不变并返回 false。
     bool take(T& out) noexcept
     {
         CriticalGuard guard;
-        if (!has_value_)
+        if (!unread_)
         {
             return false;
         }
         out = value_;
-        has_value_ = false;
+        unread_ = false;
         return true;
     }
 
-    // 只要发布过值就写出到 out 并返回 true，不清除标记；尚未发布过时返回 false。
+    // 只要发布过值就写出到 out 并返回 true，不受 take() 影响；尚未发布过时返回 false。
     bool peek(T& out) const noexcept
     {
         CriticalGuard guard;
-        if (!has_value_)
+        if (!published_)
         {
             return false;
         }
@@ -86,6 +87,7 @@ public:
 
 private:
     T value_{};
-    bool has_value_ = false;
+    bool published_ = false;
+    bool unread_ = false;
 };
 }  // namespace platform
