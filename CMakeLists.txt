@@ -94,7 +94,7 @@ if(DM4310_DEBUG_APP)
     set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME dm4310-debug)
 else()
     set(CHASSIS_MODE NORMAL CACHE STRING "Chassis control mode")
-    set(chassis_modes NORMAL DRIVE_SPEED STEERING_SPEED STEERING_ANGLE DRIVE_ANGLE)
+    set(chassis_modes NORMAL DRIVE_SPEED STEERING_SPEED STEERING_ANGLE DRIVE_ANGLE DRIVE_STEP)
     set_property(CACHE CHASSIS_MODE PROPERTY STRINGS ${chassis_modes})
     if(NOT CHASSIS_MODE IN_LIST chassis_modes)
         message(FATAL_ERROR "Unsupported CHASSIS_MODE: ${CHASSIS_MODE}")
@@ -116,6 +116,11 @@ else()
         if(CHASSIS_MOTION_TRACE)
             target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CHASSIS_MOTION_TRACE=1)
         endif()
+    elseif(CHASSIS_MODE STREQUAL "DRIVE_STEP")
+        # App 4：整车四轮直线阶跃调参固件
+        target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+            User/App/chassis_step_app.cpp
+        )
     else()
         # App 2：单舵轮调参固件
         target_sources(${CMAKE_PROJECT_NAME} PRIVATE
