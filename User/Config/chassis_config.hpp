@@ -30,8 +30,8 @@ namespace chassis_config
 namespace geometry
 {
 // 沿用当前工程的尺寸占位值，实车装配后确认。
-inline constexpr float WHEELBASE_M = 0.40f;
-inline constexpr float TRACK_WIDTH_M = 0.40f;
+inline constexpr float WHEELBASE_M = 0.32f;
+inline constexpr float TRACK_WIDTH_M = 0.32f;
 
 // 尚未确定，0 表示未配置。
 // 后续接入速度换算前必须检查 > 0。
@@ -112,7 +112,7 @@ namespace tuning
 inline constexpr PidDefaults DRIVE_ANGLE{16.0f, 0.0f, 0.45f, 300.0f};
 inline constexpr unsigned MODULE_INDEX = 3;  // 0 左前、1 右前、2 右后、3 左后
 inline constexpr float DRIVE_MAX_ROTOR_RPM = 10000.0f;
-inline constexpr float STEERING_MAX_ROTOR_RPM = 2500.0f;
+inline constexpr float STEERING_MAX_ROTOR_RPM = 300.0f;
 inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
 }
 
