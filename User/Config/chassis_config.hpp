@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <numbers>
 #include "User/Algorithm/swerve_kinematics.hpp"
 #include "User/Control/pid.hpp"
 #include "User/Device/M3508.hpp"
@@ -104,8 +105,11 @@ inline constexpr PidDefaults STEERING_SPEED{12.0f, 30.0f, 0.0f, 10000.0f};
 // 舵角 rad → 舵向角速度 rad/s。
 inline constexpr PidDefaults STEERING_ANGLE{42.5f, 0.0f, 0.20f, 30.0f};
 inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
-inline constexpr float LINEAR_ACCEL_MPS2 = 3.0f;  // 平移合成加速度上限，m/s²
-inline constexpr float YAW_ACCEL_RAD_S2 = 6.0f;   // 旋转角加速度上限，rad/s²
+inline constexpr float MAX_WHEEL_SPEED_MPS = 2.0f;  // 四轮统一等比缩放上限，m/s（实车可调）
+inline constexpr float STEERING_FLIP_HYSTERESIS_RAD =
+    5.0f * std::numbers::pi_v<float> / 180.0f;      // 90° 就近翻转滞回带（5°）
+inline constexpr float LINEAR_ACCEL_MPS2 = 3.0f;    // 平移合成加速度上限，m/s²
+inline constexpr float YAW_ACCEL_RAD_S2 = 6.0f;     // 旋转角加速度上限，rad/s²
 }
 
 namespace tuning
@@ -132,6 +136,14 @@ inline constexpr float SPEED_TRIM_RAD_S = 1.0f;
 inline constexpr float ACCEL_RAD_S2 = 2.0f;
 inline constexpr float STICK_DEADZONE = 0.03f;
 inline constexpr uint32_t HEADING_TIMEOUT_MS = 30;
+inline constexpr float YAW_COMP_TIME_S = 0.0f;  // 小陀螺航向相位滞后前馈时间，秒（实车可调）
+}
+
+namespace safety
+{
+inline constexpr uint8_t MOTOR_OVER_TEMP_C = 85;     // 触发过温停机保护阈值，℃
+inline constexpr uint8_t MOTOR_TEMP_RECOVER_C = 75;  // 过温保护恢复阈值（滞回防抽搐），℃
+static_assert(MOTOR_TEMP_RECOVER_C < MOTOR_OVER_TEMP_C);
 }
 
 namespace timing

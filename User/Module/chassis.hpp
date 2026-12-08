@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "User/Config/chassis_config.hpp"
+#include "User/Control/ramp.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
 #include "User/Module/heading_sample.hpp"
@@ -43,8 +44,12 @@ struct ChassisStatus
     uint32_t steering_submit_failures = 0;
 
     // 模块顺序：左前、右前、右后、左后。
+    bool all_motors_online = false;
+    bool over_temperature = false;
     bool steering_online[4]{};
     bool drive_online[4]{};
+    uint8_t steering_temp_c[4]{};
+    uint8_t drive_temp_c[4]{};
 };
 
 class Chassis
@@ -96,9 +101,11 @@ private:
     // 顺序固定为左前、右前、右后、左后。
     SwerveModule modules_[4];
 
-    // 本拍控制采用的模式和整车速度。
+    // 本拍控制采用的模式、参考系平移状态与整车速度。
     float entry_yaw_rad_{};
+    ramp::Vec2 spin_ref_velocity_{};
     bool spin_blocked_{};
+    bool over_temp_latched_{};
     ChassisMode mode_ = ChassisMode::NoForce;
     ChassisVelocity control_velocity_{};
 

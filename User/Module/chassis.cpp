@@ -1,6 +1,6 @@
 #include "chassis.hpp"
-#include "User/Control/ramp.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 
@@ -123,10 +123,18 @@ void Chassis::updateStatus(const ChassisCommand& command, bool command_fresh,
     next.drive_submit_failures = drive_submit_failures_;
     next.steering_submit_failures = steering_submit_failures_;
 
+    next.all_motors_online = true;
+    next.over_temperature = over_temp_latched_;
     for (uint32_t i = 0; i < 4; ++i)
     {
         next.steering_online[i] = modules_[i].isSteeringOnline(now_ms);
         next.drive_online[i] = modules_[i].isDriveOnline(now_ms);
+        next.steering_temp_c[i] = modules_[i].steering().feedback().temperature;
+        next.drive_temp_c[i] = modules_[i].drive().feedback().temperature;
+        if (!next.steering_online[i] || !next.drive_online[i])
+        {
+            next.all_motors_online = false;
+        }
     }
 
     status_ = next;
@@ -135,6 +143,7 @@ void Chassis::updateStatus(const ChassisCommand& command, bool command_fresh,
 void Chassis::resetControl()
 {
     control_velocity_ = {};
+    spin_ref_velocity_ = {};
     // 恢复运行时重新建立闭环时间基准。
     control_timer_.reset();
 
@@ -179,6 +188,7 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
         );
     }
 
+    desaturateWheelTargets(raw_targets, chassis_config::control::MAX_WHEEL_SPEED_MPS);
     return raw_targets;
 }
 
@@ -189,38 +199,112 @@ Chassis::Currents Chassis::runControlCycle(
     const auto previous_mode = mode_;
     mode_ = resolveMode(command, command_fresh);
 
+    bool all_motors_online = true;
+    bool any_over_temp = false;
+    bool all_below_recover_temp = true;
+    for (const auto& module : modules_)
+    {
+        if (!module.isOnline(now_ms))
+        {
+            all_motors_online = false;
+        }
+        const uint8_t max_temp = std::max(
+            module.steering().feedback().temperature,
+            module.drive().feedback().temperature
+        );
+        if (max_temp >= chassis_config::safety::MOTOR_OVER_TEMP_C)
+        {
+            any_over_temp = true;
+        }
+        if (max_temp > chassis_config::safety::MOTOR_TEMP_RECOVER_C)
+        {
+            all_below_recover_temp = false;
+        }
+    }
+
+    if (any_over_temp)
+    {
+        over_temp_latched_ = true;
+    }
+    else if (all_motors_online && all_below_recover_temp)
+    {
+        over_temp_latched_ = false;
+    }
+
     // 故障后等到操作者发出普通驾驶或失能请求，才允许再次自转。
     if (command_fresh && command.mode != ChassisMode::Spin)
         spin_blocked_ = false;
-    if (!command_fresh && previous_mode == ChassisMode::Spin)
+    if ((!command_fresh || !all_motors_online || over_temp_latched_) &&
+        (previous_mode == ChassisMode::Spin || mode_ == ChassisMode::Spin))
         spin_blocked_ = true;
-    if (mode_ == ChassisMode::Spin)
+
+    if (!all_motors_online || over_temp_latched_)
+    {
+        mode_ = ChassisMode::NoForce;
+    }
+    else if (mode_ == ChassisMode::Spin)
     {
         if (!heading.fresh(now_ms, chassis_config::spin::HEADING_TIMEOUT_MS))
             spin_blocked_ = true;
         if (spin_blocked_)
             mode_ = ChassisMode::NoForce;
     }
+
     if (mode_ == ChassisMode::NoForce)
     {
         resetControl();
         return {};
     }
 
+    if (mode_ == ChassisMode::Spin && previous_mode != ChassisMode::Spin)
+    {
+        entry_yaw_rad_ = heading.yaw_rad;
+        // 进入瞬间车体系与进入参考系重合，承接当前速度实现无跳变切入。
+        spin_ref_velocity_ = {control_velocity_.vx, control_velocity_.vy};
+    }
+
     const float dt_s = control_timer_.step(now_tick);
+    if (dt_s <= 0.0f)
+    {
+        // 首拍或控制间隔超时：清零斜坡与闭环状态，保留本拍建立的计时基准。
+        control_velocity_ = {};
+        spin_ref_velocity_ = {};
+        for (auto& module : modules_)
+        {
+            module.resetControl();
+        }
+        return {};
+    }
+
     if (mode_ == ChassisMode::Spin)
     {
-        if (previous_mode != ChassisMode::Spin)
-            entry_yaw_rad_ = heading.yaw_rad;
+        const uint32_t heading_age_ms = now_ms - heading.sample_ms;
+        const float heading_age_s =
+            heading_age_ms < chassis_config::spin::HEADING_TIMEOUT_MS
+                ? static_cast<float>(heading_age_ms) * 0.001f
+                : 0.0f;
+        const float predicted_yaw_rad =
+            heading.yaw_rad +
+            heading.gyro_z_rad_s * (heading_age_s + chassis_config::spin::YAW_COMP_TIME_S);
+        const float reference_in_body_rad = wrapAngleRad(entry_yaw_rad_ - predicted_yaw_rad);
 
-        const float reference_in_body_rad = entry_yaw_rad_ - heading.yaw_rad;
+        spin_ref_velocity_ = ramp::step2D(
+            spin_ref_velocity_,
+            {command.velocity.vx, command.velocity.vy},
+            chassis_config::control::LINEAR_ACCEL_MPS2,
+            dt_s
+        );
         const float wz = ramp::step(
             control_velocity_.wz,
             command.spin_speed_rad_s,
             chassis_config::spin::ACCEL_RAD_S2,
             dt_s
         );
-        control_velocity_ = referenceToBody(command.velocity, reference_in_body_rad, wz);
+        control_velocity_ = referenceToBody(
+            {spin_ref_velocity_.x, spin_ref_velocity_.y, 0.0f},
+            reference_in_body_rad,
+            wz
+        );
     }
     else
     {

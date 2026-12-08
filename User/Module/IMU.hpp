@@ -43,14 +43,16 @@ public:
         // 最近一次成功读取温度的时刻，单位 ms。
         uint32_t temperature_time_ms = 0;
 
-        // 最近一次温度读取是否成功。
+        // 最近一次温度读取是否成功，以及是否达到恒温窗口。
         bool temperature_valid = false;
+        bool temperature_stabilized = false;
 
         // 运动采样、标定及姿态解算状态。
         bool motion_valid = false;
         bool gyro_bias_ready = false;
         bool attitude_valid = false;
-        bool attitude_fault = false;  // 姿态故障锁存标志
+        bool attitude_fault = false;        // 当前是否处于姿态失步待重建状态
+        uint32_t attitude_fault_count = 0;  // 累计姿态失步/重建次数
     };
 
     // 加热输出接口，参数为归一化占空比。
@@ -61,7 +63,7 @@ public:
 
     // 周期执行：由所属任务依次调用。
 
-    // 更新温控，内部按 1500 ms 间隔执行。
+    // 更新温控，内部按 100 ms 间隔执行。
     // target_temperature_c 单位为 ℃，now_ms 为当前毫秒时基。
     void updateTemperature(float target_temperature_c, uint32_t now_ms);
 
@@ -100,11 +102,16 @@ private:
     Vector3 gyro_sum_{};   // 标定期间的角速度累计值
     Vector3 gyro_bias_{};  // 标定得到的零偏，rad/s
     uint32_t gyro_bias_count_ = 0;
+    bool calibration_timer_started_ = false;
+    uint32_t calibration_start_ms_ = 0;
+    uint32_t latest_time_ms_ = 0;
 
     // 姿态解算运行状态。
+    void enterAttitudeFault();
     bool attitude_initialized_ = false;
     uint32_t last_attitude_tick_ = 0;
     float attitude_dt_ = 0.0f;
+    uint32_t consecutive_motion_misses_ = 0;
 
     // 温控运行状态。
     bool temperature_control_started_ = false;
