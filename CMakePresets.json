@@ -6,10 +6,7 @@
             "hidden": true,
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
-            "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake",
-            "cacheVariables": {
-                "CHASSIS_MODE": "NORMAL"
-            }
+            "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake"
         },
         {
             "name": "Debug",
@@ -19,64 +16,10 @@
             }
         },
         {
-            "name": "DM4310Debug",
-            "inherits": "Debug",
-            "cacheVariables": {
-                "CHASSIS_MODE": null,
-                "DM4310_DEBUG_APP": "ON"
-            }
-        },
-        {
             "name": "Release",
             "inherits": "default",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "ChassisNormal",
-            "inherits": "Release"
-        },
-        {
-            "name": "DriveAngle",
-            "inherits": "Debug",
-            "cacheVariables": {
-                "CHASSIS_MODE": "DRIVE_ANGLE"
-            }
-        },
-        {
-            "name": "DriveSpeed",
-            "inherits": "Debug",
-            "cacheVariables": {
-                "CHASSIS_MODE": "DRIVE_SPEED"
-            }
-        },
-        {
-            "name": "SteerSpeed",
-            "inherits": "Debug",
-            "cacheVariables": {
-                "CHASSIS_MODE": "STEERING_SPEED"
-            }
-        },
-        {
-            "name": "SteerAngle",
-            "inherits": "Debug",
-            "cacheVariables": {
-                "CHASSIS_MODE": "STEERING_ANGLE"
-            }
-        },
-        {
-            "name": "ChassisMotionCheck",
-            "inherits": "ChassisNormal",
-            "cacheVariables": {
-                "CHASSIS_MOTION_TRACE": "ON"
-            }
-        },
-        {
-            "name": "ChassisDriveStep",
-            "inherits": "Debug",
-            "cacheVariables": {
-                "CHASSIS_MODE": "DRIVE_STEP"
             }
         }
     ],
@@ -86,40 +29,8 @@
             "configurePreset": "Debug"
         },
         {
-            "name": "DM4310Debug",
-            "configurePreset": "DM4310Debug"
-        },
-        {
             "name": "Release",
             "configurePreset": "Release"
-        },
-        {
-            "name": "ChassisNormal",
-            "configurePreset": "ChassisNormal"
-        },
-        {
-            "name": "DriveAngle",
-            "configurePreset": "DriveAngle"
-        },
-        {
-            "name": "DriveSpeed",
-            "configurePreset": "DriveSpeed"
-        },
-        {
-            "name": "SteerSpeed",
-            "configurePreset": "SteerSpeed"
-        },
-        {
-            "name": "SteerAngle",
-            "configurePreset": "SteerAngle"
-        },
-        {
-            "name": "ChassisMotionCheck",
-            "configurePreset": "ChassisMotionCheck"
-        },
-        {
-            "name": "ChassisDriveStep",
-            "configurePreset": "ChassisDriveStep"
         }
     ]
 }

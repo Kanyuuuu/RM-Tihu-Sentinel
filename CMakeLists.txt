@@ -40,6 +40,11 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# 在向主目标添加任何业务文件前，提取 CubeMX 附加的应用源码与链接依赖，供其他固件目标复用。
+get_target_property(MX_APP_SOURCES ${CMAKE_PROJECT_NAME} SOURCES)
+get_target_property(MX_APP_LINK_DIRS ${CMAKE_PROJECT_NAME} LINK_DIRECTORIES)
+get_target_property(MX_APP_LINK_LIBS ${CMAKE_PROJECT_NAME} LINK_LIBRARIES)
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
@@ -50,6 +55,20 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Remove wrong libob.a library dependency when using cpp files
+list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
+
+# 启用浮点 printf/scanf 支持
+set(CMAKE_C_LINK_FLAGS "${CMAKE_C_LINK_FLAGS} -u _printf_float")
+set(CMAKE_CXX_LINK_FLAGS "${CMAKE_CXX_LINK_FLAGS} -u _printf_float")
+set(CMAKE_C_LINK_FLAGS "${CMAKE_C_LINK_FLAGS} -u _scanf_float")
+set(CMAKE_CXX_LINK_FLAGS "${CMAKE_CXX_LINK_FLAGS} -u _scanf_float")
+
+# 供所有按需调试目标复用的 CubeMX 应用对象库（只编译一次，不修改 CubeMX 生成文件）
+add_library(mx_app_objects OBJECT ${MX_APP_SOURCES})
+target_include_directories(mx_app_objects PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mx_app_objects PUBLIC stm32cubemx)
 
 # 公共底层与业务库（不含任何调试条件编译宏）
 add_library(robot_core OBJECT
@@ -78,92 +97,128 @@ add_library(robot_core OBJECT
 target_include_directories(robot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(robot_core PUBLIC stm32cubemx)
 
-# 三个 App 共用的板级装配与 VOFA 任务
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+# 各固件目标共用的板级装配与 VOFA 任务
+add_library(app_common OBJECT
     User/App/board.cpp
     User/RTOS/vofa_task.cpp
 )
+target_link_libraries(app_common PUBLIC robot_core)
 
-option(DM4310_DEBUG_APP "Build the standalone DM4310 motor debugger" OFF)
-if(DM4310_DEBUG_APP)
-    # App 3：达妙 DM4310 单独测试台
-    target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-        User/Debug/dm4310_debug.cpp
-        User/Debug/tuning_input.cpp
+function(configure_firmware_outputs target_name)
+    target_link_options(${target_name} PRIVATE
+        "-Wl,-Map=$<TARGET_FILE_DIR:${target_name}>/${target_name}.map"
     )
-    set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME dm4310-debug)
-else()
-    set(CHASSIS_MODE NORMAL CACHE STRING "Chassis control mode")
-    set(chassis_modes NORMAL DRIVE_SPEED STEERING_SPEED STEERING_ANGLE DRIVE_ANGLE DRIVE_STEP)
-    set_property(CACHE CHASSIS_MODE PROPERTY STRINGS ${chassis_modes})
-    if(NOT CHASSIS_MODE IN_LIST chassis_modes)
-        message(FATAL_ERROR "Unsupported CHASSIS_MODE: ${CHASSIS_MODE}")
+    set_target_properties(${target_name} PROPERTIES
+        ADDITIONAL_CLEAN_FILES "${target_name}.map"
+    )
+    add_custom_command(TARGET ${target_name} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O ihex
+            $<TARGET_FILE:${target_name}>
+            $<TARGET_FILE_DIR:${target_name}>/$<TARGET_FILE_BASE_NAME:${target_name}>.hex
+        COMMAND ${CMAKE_OBJCOPY} -O binary
+            $<TARGET_FILE:${target_name}>
+            $<TARGET_FILE_DIR:${target_name}>/$<TARGET_FILE_BASE_NAME:${target_name}>.bin
+        COMMENT "Generating ${target_name}.hex and ${target_name}.bin"
+        VERBATIM
+    )
+endfunction()
+
+function(add_firmware_target target_name)
+    cmake_parse_arguments(FW "" "" "SOURCES;DEFINES" ${ARGN})
+    add_executable(${target_name} EXCLUDE_FROM_ALL ${FW_SOURCES})
+    target_include_directories(${target_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    if(MX_APP_LINK_DIRS)
+        target_link_directories(${target_name} PRIVATE ${MX_APP_LINK_DIRS})
     endif()
-
-    option(CHASSIS_MOTION_TRACE "Publish chassis motion feedback to VOFA" OFF)
-    if(CHASSIS_MOTION_TRACE AND NOT CHASSIS_MODE STREQUAL "NORMAL")
-        message(FATAL_ERROR "Motion trace uses the normal chassis controller")
+    target_link_libraries(${target_name} PRIVATE
+        mx_app_objects
+        ${MX_APP_LINK_LIBS}
+        stm32cubemx
+        robot_core
+        app_common
+    )
+    if(FW_DEFINES)
+        target_compile_definitions(${target_name} PRIVATE ${FW_DEFINES})
     endif()
+    configure_firmware_outputs(${target_name})
+endfunction()
 
-    if(CHASSIS_MODE STREQUAL "NORMAL")
-        # App 1：正式四舵轮底盘
-        target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-            User/App/chassis_app.cpp
-            User/RTOS/chassis_control_task.cpp
-            User/RTOS/comm_service_task.cpp
-            User/RTOS/imu_task.cpp
-        )
-        if(CHASSIS_MOTION_TRACE)
-            target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE CHASSIS_MOTION_TRACE=1)
-        endif()
-    elseif(CHASSIS_MODE STREQUAL "DRIVE_STEP")
-        # App 4：整车四轮直线阶跃调参固件
-        target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-            User/App/chassis_step_app.cpp
-        )
-    else()
-        # App 2：单舵轮调参固件
-        target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-            User/App/swerve_tuning_app.cpp
-            User/Debug/tuning_input.cpp
-        )
-        set_source_files_properties(User/App/swerve_tuning_app.cpp PROPERTIES
-            COMPILE_DEFINITIONS SWERVE_TUNING_MODE=SWERVE_TUNING_${CHASSIS_MODE}
-        )
-        if(CHASSIS_MODE STREQUAL "DRIVE_ANGLE")
-            target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/drive_angle_debug.cpp)
-        elseif(CHASSIS_MODE STREQUAL "STEERING_ANGLE")
-            target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/steering_angle_debug.cpp)
-        elseif(CHASSIS_MODE STREQUAL "DRIVE_SPEED" OR CHASSIS_MODE STREQUAL "STEERING_SPEED")
-            target_sources(${CMAKE_PROJECT_NAME} PRIVATE User/Debug/motor_speed_debug.cpp)
-        endif()
-    endif()
-endif()
+set(CHASSIS_NORMAL_SOURCES
+    User/App/chassis_app.cpp
+    User/RTOS/chassis_control_task.cpp
+    User/RTOS/comm_service_task.cpp
+    User/RTOS/imu_task.cpp
+)
 
-# Remove wrong libob.a library dependency when using cpp files
-list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
-
-# Add linked libraries
+# 默认主目标：正式四舵轮底盘
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${CHASSIS_NORMAL_SOURCES})
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
     robot_core
+    app_common
+)
+configure_firmware_outputs(${CMAKE_PROJECT_NAME})
+
+# 按需构建目标：带 VOFA 运动学/IMU 遥测的正式底盘
+add_firmware_target(chassis-motion-check
+    SOURCES ${CHASSIS_NORMAL_SOURCES}
+    DEFINES CHASSIS_MOTION_TRACE=1
 )
 
+# 按需构建目标：整车四轮直线阶跃调参固件
+add_firmware_target(chassis-drive-step
+    SOURCES User/App/chassis_step_app.cpp
+)
 
-# 启用浮点printf支持  
-set(CMAKE_C_LINK_FLAGS "${CMAKE_C_LINK_FLAGS} -u _printf_float")  
-set(CMAKE_CXX_LINK_FLAGS "${CMAKE_CXX_LINK_FLAGS} -u _printf_float")  
-set(CMAKE_C_LINK_FLAGS "${CMAKE_C_LINK_FLAGS} -u _scanf_float")  
-set(CMAKE_CXX_LINK_FLAGS "${CMAKE_CXX_LINK_FLAGS} -u _scanf_float")
+# 按需构建目标：单舵轮调参固件（4 个调试模式）
+add_firmware_target(swerve-drive-speed
+    SOURCES
+        User/App/swerve_tuning_app.cpp
+        User/Debug/tuning_input.cpp
+        User/Debug/motor_speed_debug.cpp
+    DEFINES SWERVE_TUNING_MODE=SWERVE_TUNING_DRIVE_SPEED
+)
 
-# Generate Intel HEX and raw binary images next to the ELF after linking.
-add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
-    COMMAND ${CMAKE_OBJCOPY} -O ihex
-        $<TARGET_FILE:${CMAKE_PROJECT_NAME}>
-        $<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/$<TARGET_FILE_BASE_NAME:${CMAKE_PROJECT_NAME}>.hex
-    COMMAND ${CMAKE_OBJCOPY} -O binary
-        $<TARGET_FILE:${CMAKE_PROJECT_NAME}>
-        $<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/$<TARGET_FILE_BASE_NAME:${CMAKE_PROJECT_NAME}>.bin
-    COMMENT "Generating HEX and BIN images"
-    VERBATIM
+add_firmware_target(swerve-drive-angle
+    SOURCES
+        User/App/swerve_tuning_app.cpp
+        User/Debug/tuning_input.cpp
+        User/Debug/drive_angle_debug.cpp
+    DEFINES SWERVE_TUNING_MODE=SWERVE_TUNING_DRIVE_ANGLE
+)
+
+add_firmware_target(swerve-steer-speed
+    SOURCES
+        User/App/swerve_tuning_app.cpp
+        User/Debug/tuning_input.cpp
+        User/Debug/motor_speed_debug.cpp
+    DEFINES SWERVE_TUNING_MODE=SWERVE_TUNING_STEERING_SPEED
+)
+
+add_firmware_target(swerve-steer-angle
+    SOURCES
+        User/App/swerve_tuning_app.cpp
+        User/Debug/tuning_input.cpp
+        User/Debug/steering_angle_debug.cpp
+    DEFINES SWERVE_TUNING_MODE=SWERVE_TUNING_STEERING_ANGLE
+)
+
+# 按需构建目标：达妙 DM4310 单独测试台
+add_firmware_target(dm4310-debug
+    SOURCES
+        User/Debug/dm4310_debug.cpp
+        User/Debug/tuning_input.cpp
+)
+
+# 一键回归验证全部固件目标
+add_custom_target(all-firmware
+    DEPENDS
+        ${CMAKE_PROJECT_NAME}
+        chassis-motion-check
+        chassis-drive-step
+        swerve-drive-speed
+        swerve-drive-angle
+        swerve-steer-speed
+        swerve-steer-angle
+        dm4310-debug
 )
