@@ -1,6 +1,6 @@
 #include "chassis.hpp"
+#include "User/Control/ramp.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <iterator>
 
@@ -213,15 +213,29 @@ Chassis::Currents Chassis::runControlCycle(
             entry_yaw_rad_ = heading.yaw_rad;
 
         const float reference_in_body_rad = entry_yaw_rad_ - heading.yaw_rad;
-        const float max_step = chassis_config::spin::ACCEL_RAD_S2 * dt_s;
-        const float previous_wz = control_velocity_.wz;
-        const float wz = previous_wz + std::clamp(
-            command.spin_speed_rad_s - previous_wz, -max_step, max_step);
+        const float wz = ramp::step(
+            control_velocity_.wz,
+            command.spin_speed_rad_s,
+            chassis_config::spin::ACCEL_RAD_S2,
+            dt_s
+        );
         control_velocity_ = referenceToBody(command.velocity, reference_in_body_rad, wz);
     }
     else
     {
-        control_velocity_ = command.velocity;
+        const ramp::Vec2 linear = ramp::step2D(
+            {control_velocity_.vx, control_velocity_.vy},
+            {command.velocity.vx, command.velocity.vy},
+            chassis_config::control::LINEAR_ACCEL_MPS2,
+            dt_s
+        );
+        const float wz = ramp::step(
+            control_velocity_.wz,
+            command.velocity.wz,
+            chassis_config::control::YAW_ACCEL_RAD_S2,
+            dt_s
+        );
+        control_velocity_ = {linear.x, linear.y, wz};
     }
 
     const auto raw_targets = solveWheelTargets(control_velocity_);

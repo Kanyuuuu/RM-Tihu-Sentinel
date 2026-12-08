@@ -104,6 +104,8 @@ inline constexpr PidDefaults STEERING_SPEED{12.0f, 30.0f, 0.0f, 10000.0f};
 // 舵角 rad → 舵向角速度 rad/s。
 inline constexpr PidDefaults STEERING_ANGLE{42.5f, 0.0f, 0.20f, 30.0f};
 inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
+inline constexpr float LINEAR_ACCEL_MPS2 = 3.0f;  // 平移合成加速度上限，m/s²
+inline constexpr float YAW_ACCEL_RAD_S2 = 6.0f;   // 旋转角加速度上限，rad/s²
 }
 
 namespace tuning
@@ -119,7 +121,8 @@ inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
 namespace remote
 {
 inline constexpr float MAX_LINEAR_MPS = 1.0f;
-inline constexpr float MAX_YAW_RAD_S = 1.0f;
+inline constexpr float MAX_YAW_RAD_S = 2.5f;
+inline constexpr float STICK_DEADZONE = 0.05f;  // 死区阈值，死区外线性重映射到 [0, 1]
 }
 
 namespace spin
