@@ -84,6 +84,11 @@ bool SwerveModule::isOnline(uint32_t now_ms) const
     return isSteeringOnline(now_ms) && isDriveOnline(now_ms);
 }
 
+void SwerveModule::clampDriveIntegral(int16_t limited_drive_current)
+{
+    drive_speed_pid_.clampIntegral(std::fabs(static_cast<float>(limited_drive_current)));
+}
+
 void SwerveModule::resetControl()
 {
     drive_speed_pid_.reset();

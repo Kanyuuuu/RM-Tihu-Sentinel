@@ -5,6 +5,7 @@
 #include <numbers>
 #include "User/Algorithm/swerve_kinematics.hpp"
 #include "User/Control/pid.hpp"
+#include "User/Control/power_limiter.hpp"
 #include "User/Device/M3508.hpp"
 
 // 一个安装位置对应一条配置，不保存运行状态。
@@ -100,12 +101,12 @@ inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
 namespace control
 {
 // 转子 RPM → 电流协议原始值。
-inline constexpr PidDefaults DRIVE_SPEED{5.0f, 20.0f, 0.0f, 10000.0f};
-inline constexpr PidDefaults STEERING_SPEED{12.0f, 30.0f, 0.0f, 10000.0f};
+inline constexpr PidDefaults DRIVE_SPEED{15.0f, 5.0f, 0.0f, 10000.0f};
+inline constexpr PidDefaults STEERING_SPEED{25.0f, 10.0f, 0.0f, 10000.0f};
 // 舵角 rad → 舵向角速度 rad/s。
-inline constexpr PidDefaults STEERING_ANGLE{42.5f, 0.0f, 0.20f, 30.0f};
+inline constexpr PidDefaults STEERING_ANGLE{50.5f, 0.0f, 0.20f, 30.0f};
 inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
-inline constexpr float MAX_WHEEL_SPEED_MPS = 2.0f;  // 四轮统一等比缩放上限，m/s（实车可调）
+inline constexpr float MAX_WHEEL_SPEED_MPS = 3.0f;  // 四轮统一等比缩放上限，m/s（实车可调）
 inline constexpr float STEERING_FLIP_HYSTERESIS_RAD =
     5.0f * std::numbers::pi_v<float> / 180.0f;      // 90° 就近翻转滞回带（5°）
 inline constexpr float LINEAR_ACCEL_MPS2 = 3.0f;    // 平移合成加速度上限，m/s²
@@ -124,8 +125,8 @@ inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
 
 namespace remote
 {
-inline constexpr float MAX_LINEAR_MPS = 1.0f;
-inline constexpr float MAX_YAW_RAD_S = 2.5f;
+inline constexpr float MAX_LINEAR_MPS = 3.0f;
+inline constexpr float MAX_YAW_RAD_S = 5.5f;
 inline constexpr float STICK_DEADZONE = 0.05f;  // 死区阈值，死区外线性重映射到 [0, 1]
 }
 
@@ -144,6 +145,31 @@ namespace safety
 inline constexpr uint8_t MOTOR_OVER_TEMP_C = 85;     // 触发过温停机保护阈值，℃
 inline constexpr uint8_t MOTOR_TEMP_RECOVER_C = 75;  // 过温保护恢复阈值（滞回防抽搐），℃
 static_assert(MOTOR_TEMP_RECOVER_C < MOTOR_OVER_TEMP_C);
+}
+
+namespace power
+{
+// 开机默认是否启用驱动功率限制：平时地面调参默认关闭，模拟赛场通过 VOFA（power.en=1）随开随关；
+// 后续接入裁判系统后，可在任务层约定收到有效裁判系统功率帧时自动启用保护。
+inline constexpr bool ENABLED_BY_DEFAULT = false;
+
+// 情况 A：4 台转向 GM6020 独立供电不计入底盘功率检测，仅对 4 台 M3508 驱动电机限功。
+// 以下为基于大疆手册的初始参数，实车接入裁判系统后按实测功率做回归标定。
+inline constexpr power_limiter::DrivePowerConfig CONFIG = {
+    .drive_model = {
+        .max_current_a = 20.0f,
+        .kt_nm_per_a = 0.3f / M3508::GEAR_RATIO_P19,
+        .k1_viscous = 1.0e-5f,
+        .k2_copper_ohm = 0.30f
+    },
+    .static_power_w = 3.0f,
+    .default_power_limit_w = 100.0f,
+    .fallback_limit_scale = 0.90f,
+    .target_buffer_j = 35.0f,
+    .buffer_kp_w_per_j = 2.0f,
+    .max_surplus_boost_w = 20.0f,
+    .min_available_power_w = 20.0f
+};
 }
 
 namespace timing

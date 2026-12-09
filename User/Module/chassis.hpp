@@ -50,6 +50,13 @@ struct ChassisStatus
     bool drive_online[4]{};
     uint8_t steering_temp_c[4]{};
     uint8_t drive_temp_c[4]{};
+
+    // 本拍驱动功率限制快照（情况 A：仅 4 台驱动电机计入底盘功率检测）。
+    float available_power_w = 0.0f;
+    float predicted_raw_power_w = 0.0f;
+    float predicted_power_w = 0.0f;
+    float drive_power_scale = 1.0f;
+    bool power_limited = false;
 };
 
 class Chassis
@@ -71,9 +78,11 @@ public:
     void updateFeedback();
 
     // 执行本周期底盘控制流程，返回四组电流给定。
-    Currents runControlCycle(const ChassisCommand& command, bool command_fresh,
-                             uint32_t now_ms, uint32_t now_tick,
-                             const HeadingSample& heading = {});
+    Currents runControlCycle(
+        const ChassisCommand& command, bool command_fresh,
+        uint32_t now_ms, uint32_t now_tick,
+        const HeadingSample& heading = {},
+        const power_limiter::PowerInput& power_input = {});
 
     // 将传入的四组给定打包并提交到 CAN。
     ChassisOutputResult sendOutput(const Currents& currents);
@@ -115,6 +124,9 @@ private:
     // 在每次实际提交后更新，发布状态和复位 PID 时都保留累计值。
     uint32_t drive_submit_failures_ = 0;
     uint32_t steering_submit_failures_ = 0;
+
+    // 最近一拍驱动功率限制结果。
+    power_limiter::PowerLimitResult last_power_result_{};
 
     // 对外快照：由 updateStatus() 汇总更新。
     ChassisStatus status_{};

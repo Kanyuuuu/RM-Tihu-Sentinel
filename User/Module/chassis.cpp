@@ -137,6 +137,12 @@ void Chassis::updateStatus(const ChassisCommand& command, bool command_fresh,
         }
     }
 
+    next.available_power_w = last_power_result_.available_power_w;
+    next.predicted_raw_power_w = last_power_result_.predicted_raw_power_w;
+    next.predicted_power_w = last_power_result_.predicted_limited_power_w;
+    next.drive_power_scale = last_power_result_.drive_scale;
+    next.power_limited = last_power_result_.limited;
+
     status_ = next;
 }
 
@@ -144,6 +150,7 @@ void Chassis::resetControl()
 {
     control_velocity_ = {};
     spin_ref_velocity_ = {};
+    last_power_result_ = {};
     // 恢复运行时重新建立闭环时间基准。
     control_timer_.reset();
 
@@ -194,7 +201,9 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
 
 Chassis::Currents Chassis::runControlCycle(
     const ChassisCommand& command, bool command_fresh,
-    uint32_t now_ms, uint32_t now_tick, const HeadingSample& heading)
+    uint32_t now_ms, uint32_t now_tick,
+    const HeadingSample& heading,
+    const power_limiter::PowerInput& power_input)
 {
     const auto previous_mode = mode_;
     mode_ = resolveMode(command, command_fresh);
@@ -269,6 +278,7 @@ Chassis::Currents Chassis::runControlCycle(
         // 首拍或控制间隔超时：清零斜坡与闭环状态，保留本拍建立的计时基准。
         control_velocity_ = {};
         spin_ref_velocity_ = {};
+        last_power_result_ = {};
         for (auto& module : modules_)
         {
             module.resetControl();
@@ -331,12 +341,31 @@ Chassis::Currents Chassis::runControlCycle(
     }
 
     Currents currents{};
+    std::array<power_limiter::DriveMotorSample, 4> drive_samples{};
     for (uint32_t i = 0; i < currents.size(); ++i)
     {
         auto& wheel = modules_[i];
         currents[i].drive = wheel.updateDriveControl(targets[i], dt_s, now_ms);
+        // 情况 A：转向轮独立供电不限功，舵向电流原样直通。
         currents[i].steer = wheel.updateSteeringControl(targets[i], dt_s, now_ms).current;
+        drive_samples[i] = {
+            .desired_current_raw = currents[i].drive,
+            .speed_rpm = wheel.drive().feedback().speed_rpm
+        };
     }
+
+    last_power_result_ = power_limiter::limitDrivePower(
+        power_input, drive_samples, chassis_config::power::CONFIG);
+
+    for (uint32_t i = 0; i < currents.size(); ++i)
+    {
+        currents[i].drive = last_power_result_.drive_currents[i];
+        if (last_power_result_.limited)
+        {
+            modules_[i].clampDriveIntegral(currents[i].drive);
+        }
+    }
+
     return currents;
 }
 

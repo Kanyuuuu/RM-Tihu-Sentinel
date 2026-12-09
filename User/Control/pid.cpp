@@ -66,6 +66,15 @@ float PID::applyTerms(float error, float d, float dt)
     return std::clamp(p + integral_ + d, output_min, output_max);
 }
 
+void PID::clampIntegral(float max_abs_integral)
+{
+    if (!std::isfinite(max_abs_integral) || max_abs_integral <= 0.0f) {
+        integral_ = 0.0f;
+        return;
+    }
+    integral_ = std::clamp(integral_, -max_abs_integral, max_abs_integral);
+}
+
 void PID::reset()
 {
     integral_ = 0.0f;
