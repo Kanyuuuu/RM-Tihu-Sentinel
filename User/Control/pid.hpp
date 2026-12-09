@@ -30,6 +30,10 @@ public:
 
     // 已处理周期边界的误差，以及与反馈同坐标系的实测变化率。
     float updateWithFeedbackRate(float error, float feedback_rate, float dt);
+
+    // 外部下游限幅（如功率限制）生效时钳位积分幅值，防止积分超调堆积。
+    void clampIntegral(float max_abs_integral);
+    float integral() const { return integral_; }
     void reset();
 
 private:

@@ -1,5 +1,7 @@
 #include "chassis_control_task.hpp"
 
+#include <cmath>
+
 #include "cmsis_os.h"
 #include "main.h"
 
@@ -24,6 +26,21 @@ Chassis chassis{
     busOf(chassis_config::modules::DRIVE_BUS),
     chassis_config::modules::MODULES
 };
+
+// 消费 VOFA 功率调试指令，运行期实时生效：
+// power.en > 0.5 开启限功，<= 0.5 关闭；power.lim > 0 设定模拟上限（W），<= 0 恢复默认上限。
+void updatePowerInputFromVofa(power_limiter::PowerInput& power_input)
+{
+    float value = 0.0f;
+    if (board::vofa().takeCommand("power.en", value) && std::isfinite(value))
+    {
+        power_input.enabled = (value > 0.5f);
+    }
+    if (board::vofa().takeCommand("power.lim", value) && std::isfinite(value))
+    {
+        power_input.power_limit_w = (value > 0.0f) ? value : 0.0f;
+    }
+}
 }
 static volatile uint32_t chassis_no_delay_count = 0;
 
@@ -43,6 +60,8 @@ extern "C" void Chassis_Control_Task(void* argument)
 
     ChassisCommand command{};
     bool command_fresh = false;
+    power_limiter::PowerInput power_input{};
+    power_input.enabled = chassis_config::power::ENABLED_BY_DEFAULT;
 
     for (;;)
     {
@@ -65,8 +84,10 @@ extern "C" void Chassis_Control_Task(void* argument)
             command_fresh = false;
         }
 
+        updatePowerInputFromVofa(power_input);
+
         const auto currents = chassis.runControlCycle(
-            command, command_fresh, now_ms, now_tick, heading);
+            command, command_fresh, now_ms, now_tick, heading, power_input);
         const auto output = chassis.sendOutput(currents);
 
         chassis.updateStatus(command, command_fresh, now_ms, output);

@@ -1,6 +1,7 @@
 #pragma once
 #include "User/App/board.hpp"
 #include "User/Module/chassis.hpp"
+#include <iterator>
 #include <limits>
 
 inline void publishChassisMotion(const ChassisStatus& status, const HeadingSample& imu,
@@ -18,6 +19,11 @@ inline void publishChassisMotion(const ChassisStatus& status, const HeadingSampl
         imu_ok ? imu.yaw_rad : missing,      // CH5 IMU 航向，rad
         imu_ok ? 1.0f : 0.0f,                // CH6 IMU 有效
         wheel.has_value() ? 1.0f : 0.0f,     // CH7 四轮反馈有效
+        status.available_power_w,            // CH8 当前可用驱动功率上限，W
+        status.predicted_raw_power_w,        // CH9 限幅前预测驱动总功率，W
+        status.predicted_power_w,            // CH10 限幅后预测驱动总功率，W
+        status.drive_power_scale,            // CH11 驱动电流缩放系数 [0, 1]
     };
+    static_assert(std::size(channels) == Vofa::CHANNEL_COUNT);
     board::vofa().setChannels(0, channels);
 }

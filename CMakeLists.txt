@@ -87,6 +87,7 @@ add_library(robot_core OBJECT
     User/Algorithm/swerve_kinematics.cpp
 
     User/Control/pid.cpp
+    User/Control/power_limiter.cpp
 
     User/Module/Vofa.cpp
     User/Module/IMU.cpp

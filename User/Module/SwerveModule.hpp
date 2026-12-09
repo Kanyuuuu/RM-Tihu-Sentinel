@@ -66,6 +66,9 @@ public:
         uint32_t now_ms
     );
 
+    // 驱动功率受限时将速度环积分幅值钳位到实际允许电流，抑制松杆迟滞。
+    void clampDriveIntegral(int16_t limited_drive_current);
+
     // 复位闭环状态和上一次目标。
     void resetControl();
 
