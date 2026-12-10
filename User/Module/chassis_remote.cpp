@@ -52,10 +52,18 @@ ChassisCommand chassis_remote::makeCommand(const DR16Receiver::NormalizedRC& rc,
     cmd.enabled = true;
     cmd.mode = ChassisMode::Independent;
 
+    if (rc.s1 == DR16Receiver::SW_DOWN)
+    {
+        // s1 下档：45° X 型防撞驻车锁死（s2 上/下档仍保持双端无力急停）。
+        cmd.mode = ChassisMode::XLock;
+        return cmd;
+    }
+
     if (rc.s1 == DR16Receiver::SW_UP)
     {
         using namespace chassis_config::spin;
         cmd.mode = ChassisMode::Spin;
+        // 遥控调试默认匀速小陀螺；变速与航向闭环开关由命令抽象层供上位机/调试按需开启。
         const StickVec2 linear = applyCircularDeadzone(rc.left_y, -rc.left_x, STICK_DEADZONE);
         cmd.velocity = {
             chassis_config::remote::MAX_LINEAR_MPS * linear.x,

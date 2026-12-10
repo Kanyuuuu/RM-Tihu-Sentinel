@@ -120,6 +120,36 @@ std::optional<SwerveWheelTarget> SwerveModule::prepareTarget(
     return optimized_target;
 }
 
+std::optional<SwerveWheelTarget> SwerveModule::prepareLockTarget(
+    float lock_angle_rad, uint32_t now_ms)
+{
+    if (!isSteeringOnline(now_ms) ||
+        !std::isfinite(current_angle_rad_) ||
+        !std::isfinite(lock_angle_rad))
+    {
+        last_target_angle_rad_.reset();
+        return std::nullopt;
+    }
+
+    // 零速驻车时，朝 lock_angle_rad 与朝 lock_angle_rad + π 物理等价；
+    // 复用 optimizeSwerveTarget 的就近选向与滞回逻辑（传入虚拟非零速），保证最多转 90° 且不在边界抖动。
+    const float hold_angle_rad = last_target_angle_rad_.value_or(current_angle_rad_);
+    const auto optimized = optimizeSwerveTarget(
+        SwerveWheelTarget{.speed_mps = 1.0f, .angle_rad = lock_angle_rad},
+        current_angle_rad_,
+        hold_angle_rad,
+        0.0f,
+        chassis_config::control::STEERING_FLIP_HYSTERESIS_RAD
+    );
+
+    const SwerveWheelTarget lock_target{
+        .speed_mps = 0.0f,
+        .angle_rad = optimized.angle_rad
+    };
+    last_target_angle_rad_ = lock_target.angle_rad;
+    return lock_target;
+}
+
 int16_t SwerveModule::updateDriveControl(
     const std::optional<SwerveWheelTarget>& target, float dt_s, uint32_t now_ms)
 {

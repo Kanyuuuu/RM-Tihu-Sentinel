@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <numbers>
 
 namespace
 {
@@ -142,17 +143,22 @@ void Chassis::updateStatus(const ChassisCommand& command, bool command_fresh,
     next.predicted_power_w = last_power_result_.predicted_limited_power_w;
     next.drive_power_scale = last_power_result_.drive_scale;
     next.power_limited = last_power_result_.limited;
+    next.x_lock_engaged = x_lock_engaged_;
+    next.heading_locked = heading_locked_;
 
     status_ = next;
 }
 
-void Chassis::resetControl()
+void Chassis::clearMotionStates()
 {
     control_velocity_ = {};
-    spin_ref_velocity_ = {};
+    ref_velocity_ = {};
+    spin_phase_rad_ = 0.0f;
+    heading_locked_ = false;
+    x_lock_engaged_ = false;
     last_power_result_ = {};
-    // 恢复运行时重新建立闭环时间基准。
-    control_timer_.reset();
+    follow_yaw_pid_.reset();
+    heading_hold_pid_.reset();
 
     for (auto& module : modules_)
     {
@@ -161,11 +167,17 @@ void Chassis::resetControl()
     }
 }
 
+void Chassis::resetControl()
+{
+    clearMotionStates();
+    // 恢复运行时重新建立闭环时间基准。
+    control_timer_.reset();
+}
+
 static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh)
 {
     const bool allowed = command_fresh && command.enabled;
-    if (!allowed || !std::isfinite(command.velocity.vx) ||
-        !std::isfinite(command.velocity.vy))
+    if (!allowed)
     {
         return ChassisMode::NoForce;
     }
@@ -173,11 +185,24 @@ static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh
     switch (command.mode)
     {
     case ChassisMode::Independent:
-        return std::isfinite(command.velocity.wz)
+        return (std::isfinite(command.velocity.vx) &&
+                std::isfinite(command.velocity.vy) &&
+                std::isfinite(command.velocity.wz))
             ? ChassisMode::Independent : ChassisMode::NoForce;
     case ChassisMode::Spin:
-        return std::isfinite(command.spin_speed_rad_s)
+        return (std::isfinite(command.velocity.vx) &&
+                std::isfinite(command.velocity.vy) &&
+                std::isfinite(command.spin_speed_rad_s))
             ? ChassisMode::Spin : ChassisMode::NoForce;
+    case ChassisMode::FollowGimbal:
+        return (command.gimbal_yaw_valid &&
+                std::isfinite(command.velocity.vx) &&
+                std::isfinite(command.velocity.vy) &&
+                std::isfinite(command.gimbal_yaw_rel_rad) &&
+                std::isfinite(command.follow_offset_rad))
+            ? ChassisMode::FollowGimbal : ChassisMode::NoForce;
+    case ChassisMode::XLock:
+        return ChassisMode::XLock;
     default:
         return ChassisMode::NoForce;
     }
@@ -197,6 +222,284 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
 
     desaturateWheelTargets(raw_targets, chassis_config::control::MAX_WHEEL_SPEED_MPS);
     return raw_targets;
+}
+
+std::array<std::optional<SwerveWheelTarget>, 4> Chassis::prepareWheelTargets(
+    bool x_lock_active, uint32_t now_ms)
+{
+    std::array<std::optional<SwerveWheelTarget>, 4> targets{};
+    if (x_lock_active)
+    {
+        for (uint32_t i = 0; i < targets.size(); ++i)
+        {
+            const auto& pos = modules_[i].position();
+            // 径向角度（正方形底盘即 ±45° / ±135°），四轮呈 X 型交叉抗旋转与平推。
+            const float radial_angle_rad = std::atan2(pos.y_m, pos.x_m);
+            targets[i] = modules_[i].prepareLockTarget(radial_angle_rad, now_ms);
+        }
+        return targets;
+    }
+
+    const auto raw_targets = solveWheelTargets(control_velocity_);
+    for (uint32_t i = 0; i < targets.size(); ++i)
+    {
+        targets[i] = modules_[i].prepareTarget(raw_targets[i], now_ms);
+    }
+    return targets;
+}
+
+void Chassis::handleModeTransition(
+    ChassisMode previous_mode,
+    const ChassisCommand& command,
+    const HeadingSample& heading)
+{
+    if (mode_ == previous_mode)
+    {
+        return;
+    }
+
+    if (mode_ != ChassisMode::XLock)
+    {
+        x_lock_engaged_ = false;
+    }
+    if (mode_ != ChassisMode::Independent)
+    {
+        heading_locked_ = false;
+        heading_hold_pid_.reset();
+    }
+    if (mode_ != ChassisMode::FollowGimbal)
+    {
+        follow_yaw_pid_.reset();
+    }
+    if (mode_ != ChassisMode::Spin)
+    {
+        spin_phase_rad_ = 0.0f;
+    }
+
+    if (mode_ == ChassisMode::Spin)
+    {
+        entry_yaw_rad_ = heading.yaw_rad;
+        // 进入瞬间车体系与进入参考系重合，承接当前速度实现无跳变切入。
+        ref_velocity_ = {control_velocity_.vx, control_velocity_.vy};
+        spin_phase_rad_ = 0.0f;
+    }
+    else if (mode_ == ChassisMode::FollowGimbal)
+    {
+        follow_yaw_pid_.reset();
+        // 将当前车体线速度反旋转回云台参考系，实现切入跟随模式零跳变。
+        const auto ref = referenceToBody(control_velocity_, -command.gimbal_yaw_rel_rad, 0.0f);
+        ref_velocity_ = {ref.vx, ref.vy};
+    }
+    else if (mode_ == ChassisMode::XLock)
+    {
+        x_lock_engaged_ = false;
+    }
+    else if (mode_ == ChassisMode::Independent)
+    {
+        heading_locked_ = false;
+        heading_hold_pid_.reset();
+    }
+}
+
+void Chassis::updateSpinVelocity(
+    const ChassisCommand& command,
+    const HeadingSample& heading,
+    uint32_t now_ms,
+    float dt_s)
+{
+    const uint32_t heading_age_ms = now_ms - heading.sample_ms;
+    const float heading_age_s =
+        heading_age_ms < chassis_config::spin::HEADING_TIMEOUT_MS
+            ? static_cast<float>(heading_age_ms) * 0.001f
+            : 0.0f;
+    const float predicted_yaw_rad =
+        heading.yaw_rad +
+        heading.gyro_z_rad_s * (heading_age_s + chassis_config::spin::YAW_COMP_TIME_S);
+    const float reference_in_body_rad = wrapAngleRad(entry_yaw_rad_ - predicted_yaw_rad);
+
+    ref_velocity_ = ramp::step2D(
+        ref_velocity_,
+        {command.velocity.vx, command.velocity.vy},
+        chassis_config::control::LINEAR_ACCEL_MPS2,
+        dt_s
+    );
+
+    float target_wz = command.spin_speed_rad_s;
+    if (command.variable_spin)
+    {
+        using namespace chassis_config::spin;
+        const float base_abs = std::fabs(target_wz);
+        if (base_abs >= MIN_VARIABLE_BASE_RAD_S)
+        {
+            constexpr float TWO_PI = 2.0f * std::numbers::pi_v<float>;
+            spin_phase_rad_ = std::fmod(spin_phase_rad_ + TWO_PI * VARIABLE_FREQ_HZ * dt_s, TWO_PI);
+            const float amp = std::min(base_abs * VARIABLE_AMP_RATIO, VARIABLE_MAX_AMP_RAD_S);
+            const float modulated_abs = base_abs + amp * std::sin(spin_phase_rad_);
+            target_wz = (target_wz >= 0.0f) ? modulated_abs : -modulated_abs;
+        }
+        else
+        {
+            spin_phase_rad_ = 0.0f;
+        }
+    }
+    else
+    {
+        spin_phase_rad_ = 0.0f;
+    }
+
+    const float wz = ramp::step(
+        control_velocity_.wz,
+        target_wz,
+        chassis_config::spin::ACCEL_RAD_S2,
+        dt_s
+    );
+    control_velocity_ = referenceToBody(
+        {ref_velocity_.x, ref_velocity_.y, 0.0f},
+        reference_in_body_rad,
+        wz
+    );
+}
+
+void Chassis::updateFollowGimbalVelocity(
+    const ChassisCommand& command,
+    const HeadingSample& heading,
+    uint32_t now_ms,
+    float dt_s)
+{
+    using namespace chassis_config::follow;
+
+    ref_velocity_ = ramp::step2D(
+        ref_velocity_,
+        {command.velocity.vx, command.velocity.vy},
+        chassis_config::control::LINEAR_ACCEL_MPS2,
+        dt_s
+    );
+
+    float yaw_error_rad = wrapAngleRad(command.gimbal_yaw_rel_rad - command.follow_offset_rad);
+    if (std::fabs(yaw_error_rad) <= DEADZONE_RAD)
+    {
+        yaw_error_rad = 0.0f;
+    }
+
+    const bool imu_fresh = heading.fresh(now_ms, chassis_config::spin::HEADING_TIMEOUT_MS);
+    const float gyro_z = imu_fresh ? heading.gyro_z_rad_s : 0.0f;
+    const float target_wz = follow_yaw_pid_.updateWithFeedbackRate(yaw_error_rad, gyro_z, dt_s);
+    const float wz = ramp::step(
+        control_velocity_.wz,
+        target_wz,
+        chassis_config::control::YAW_ACCEL_RAD_S2,
+        dt_s
+    );
+
+    control_velocity_ = referenceToBody(
+        {ref_velocity_.x, ref_velocity_.y, 0.0f},
+        command.gimbal_yaw_rel_rad,
+        wz
+    );
+}
+
+void Chassis::updateIndependentVelocity(
+    const ChassisCommand& command,
+    const HeadingSample& heading,
+    uint32_t now_ms,
+    float dt_s)
+{
+    const ramp::Vec2 linear = ramp::step2D(
+        {control_velocity_.vx, control_velocity_.vy},
+        {command.velocity.vx, command.velocity.vy},
+        chassis_config::control::LINEAR_ACCEL_MPS2,
+        dt_s
+    );
+
+    float target_wz = command.velocity.wz;
+    const bool imu_fresh = heading.fresh(now_ms, chassis_config::spin::HEADING_TIMEOUT_MS);
+
+    if (!command.heading_hold || !imu_fresh)
+    {
+        heading_locked_ = false;
+        heading_hold_pid_.reset();
+    }
+    else
+    {
+        using namespace chassis_config::heading_hold;
+        const bool yaw_commanded = std::fabs(command.velocity.wz) > WZ_CMD_DEADZONE_RAD_S;
+        const bool linear_active =
+            std::hypot(command.velocity.vx, command.velocity.vy) > LINEAR_ACTIVE_MPS ||
+            std::hypot(linear.x, linear.y) > LINEAR_ACTIVE_MPS;
+
+        if (yaw_commanded || !linear_active)
+        {
+            heading_locked_ = false;
+            heading_hold_pid_.reset();
+        }
+        else
+        {
+            if (!heading_locked_)
+            {
+                // 等底盘旋转斜坡和实测角速度沉降后再锁存航向，避免松杆回弹。
+                if (std::fabs(control_velocity_.wz) <= WZ_CMD_DEADZONE_RAD_S &&
+                    std::fabs(heading.gyro_z_rad_s) <= SETTLE_GYRO_RAD_S)
+                {
+                    locked_yaw_rad_ = heading.yaw_rad;
+                    heading_locked_ = true;
+                    heading_hold_pid_.reset();
+                }
+            }
+
+            if (heading_locked_)
+            {
+                float yaw_error_rad = wrapAngleRad(locked_yaw_rad_ - heading.yaw_rad);
+                if (std::fabs(yaw_error_rad) <= DEADZONE_RAD)
+                {
+                    yaw_error_rad = 0.0f;
+                }
+                target_wz = heading_hold_pid_.updateWithFeedbackRate(
+                    yaw_error_rad, heading.gyro_z_rad_s, dt_s);
+            }
+        }
+    }
+
+    const float wz = ramp::step(
+        control_velocity_.wz,
+        target_wz,
+        chassis_config::control::YAW_ACCEL_RAD_S2,
+        dt_s
+    );
+    control_velocity_ = {linear.x, linear.y, wz};
+}
+
+bool Chassis::updateXLockState(float dt_s)
+{
+    if (!x_lock_engaged_)
+    {
+        const ramp::Vec2 linear = ramp::step2D(
+            {control_velocity_.vx, control_velocity_.vy},
+            {0.0f, 0.0f},
+            chassis_config::control::LINEAR_ACCEL_MPS2,
+            dt_s
+        );
+        const float wz = ramp::step(
+            control_velocity_.wz,
+            0.0f,
+            chassis_config::control::YAW_ACCEL_RAD_S2,
+            dt_s
+        );
+        control_velocity_ = {linear.x, linear.y, wz};
+
+        if (std::hypot(control_velocity_.vx, control_velocity_.vy) <=
+                chassis_config::x_lock::ENTER_LINEAR_MPS &&
+            std::fabs(control_velocity_.wz) <= chassis_config::x_lock::ENTER_YAW_RAD_S)
+        {
+            control_velocity_ = {};
+            x_lock_engaged_ = true;
+        }
+    }
+    else
+    {
+        control_velocity_ = {};
+    }
+
+    return x_lock_engaged_;
 }
 
 Chassis::Currents Chassis::runControlCycle(
@@ -265,80 +568,34 @@ Chassis::Currents Chassis::runControlCycle(
         return {};
     }
 
-    if (mode_ == ChassisMode::Spin && previous_mode != ChassisMode::Spin)
-    {
-        entry_yaw_rad_ = heading.yaw_rad;
-        // 进入瞬间车体系与进入参考系重合，承接当前速度实现无跳变切入。
-        spin_ref_velocity_ = {control_velocity_.vx, control_velocity_.vy};
-    }
+    handleModeTransition(previous_mode, command, heading);
 
     const float dt_s = control_timer_.step(now_tick);
     if (dt_s <= 0.0f)
     {
-        // 首拍或控制间隔超时：清零斜坡与闭环状态，保留本拍建立的计时基准。
-        control_velocity_ = {};
-        spin_ref_velocity_ = {};
-        last_power_result_ = {};
-        for (auto& module : modules_)
-        {
-            module.resetControl();
-        }
+        // 首拍或控制间隔超时：清零斜坡、模式内部状态与闭环状态，保留本拍建立的计时基准。
+        clearMotionStates();
         return {};
     }
 
-    if (mode_ == ChassisMode::Spin)
+    bool x_lock_active = false;
+    switch (mode_)
     {
-        const uint32_t heading_age_ms = now_ms - heading.sample_ms;
-        const float heading_age_s =
-            heading_age_ms < chassis_config::spin::HEADING_TIMEOUT_MS
-                ? static_cast<float>(heading_age_ms) * 0.001f
-                : 0.0f;
-        const float predicted_yaw_rad =
-            heading.yaw_rad +
-            heading.gyro_z_rad_s * (heading_age_s + chassis_config::spin::YAW_COMP_TIME_S);
-        const float reference_in_body_rad = wrapAngleRad(entry_yaw_rad_ - predicted_yaw_rad);
-
-        spin_ref_velocity_ = ramp::step2D(
-            spin_ref_velocity_,
-            {command.velocity.vx, command.velocity.vy},
-            chassis_config::control::LINEAR_ACCEL_MPS2,
-            dt_s
-        );
-        const float wz = ramp::step(
-            control_velocity_.wz,
-            command.spin_speed_rad_s,
-            chassis_config::spin::ACCEL_RAD_S2,
-            dt_s
-        );
-        control_velocity_ = referenceToBody(
-            {spin_ref_velocity_.x, spin_ref_velocity_.y, 0.0f},
-            reference_in_body_rad,
-            wz
-        );
-    }
-    else
-    {
-        const ramp::Vec2 linear = ramp::step2D(
-            {control_velocity_.vx, control_velocity_.vy},
-            {command.velocity.vx, command.velocity.vy},
-            chassis_config::control::LINEAR_ACCEL_MPS2,
-            dt_s
-        );
-        const float wz = ramp::step(
-            control_velocity_.wz,
-            command.velocity.wz,
-            chassis_config::control::YAW_ACCEL_RAD_S2,
-            dt_s
-        );
-        control_velocity_ = {linear.x, linear.y, wz};
+    case ChassisMode::Spin:
+        updateSpinVelocity(command, heading, now_ms, dt_s);
+        break;
+    case ChassisMode::FollowGimbal:
+        updateFollowGimbalVelocity(command, heading, now_ms, dt_s);
+        break;
+    case ChassisMode::XLock:
+        x_lock_active = updateXLockState(dt_s);
+        break;
+    default:
+        updateIndependentVelocity(command, heading, now_ms, dt_s);
+        break;
     }
 
-    const auto raw_targets = solveWheelTargets(control_velocity_);
-    std::array<std::optional<SwerveWheelTarget>, 4> targets{};
-    for (uint32_t i = 0; i < targets.size(); ++i)
-    {
-        targets[i] = modules_[i].prepareTarget(raw_targets[i], now_ms);
-    }
+    const auto targets = prepareWheelTargets(x_lock_active, now_ms);
 
     Currents currents{};
     std::array<power_limiter::DriveMotorSample, 4> drive_samples{};
