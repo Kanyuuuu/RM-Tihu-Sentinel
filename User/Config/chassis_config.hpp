@@ -137,7 +137,38 @@ inline constexpr float SPEED_TRIM_RAD_S = 1.0f;
 inline constexpr float ACCEL_RAD_S2 = 2.0f;
 inline constexpr float STICK_DEADZONE = 0.03f;
 inline constexpr uint32_t HEADING_TIMEOUT_MS = 30;
-inline constexpr float YAW_COMP_TIME_S = 0.0f;  // 小陀螺航向相位滞后前馈时间，秒（实车可调）
+inline constexpr float YAW_COMP_TIME_S = 0.0f;          // 小陀螺航向相位滞后前馈时间，秒（实车可调）
+// 变速小陀螺正弦调制参数：瞬时目标转速在 [1 - RATIO, 1 + RATIO] * |base| 内波动，保持同向不过零。
+inline constexpr float VARIABLE_AMP_RATIO = 0.35f;      // 相对基准转速的调制幅值比例
+inline constexpr float VARIABLE_MAX_AMP_RAD_S = 1.5f;   // 调制幅值绝对上限，rad/s
+inline constexpr float VARIABLE_FREQ_HZ = 0.4f;         // 调制频率，Hz（周期 2.5 s）
+inline constexpr float MIN_VARIABLE_BASE_RAD_S = 0.5f;  // 基准转速低于此值时不叠加变速扰动
+}
+
+namespace follow
+{
+// 底盘跟随云台外环：角误差 rad → 底盘目标角速度 rad/s（优先用 IMU gyro_z 做微分阻尼）。
+inline constexpr PidDefaults YAW_PID{5.0f, 0.0f, 0.15f, 5.5f};
+inline constexpr float DEADZONE_RAD =
+    1.5f * std::numbers::pi_v<float> / 180.0f;          // 跟随角死区，防止零点微抖
+}
+
+namespace heading_hold
+{
+// 直线行驶 IMU 航向保持外环：航向误差 rad → 纠偏角速度 rad/s（仅命令显式开启 heading_hold 时介入）。
+inline constexpr PidDefaults YAW_PID{3.0f, 0.0f, 0.15f, 1.5f};
+inline constexpr float DEADZONE_RAD =
+    1.5f * std::numbers::pi_v<float> / 180.0f;          // 航向纠偏死区
+inline constexpr float WZ_CMD_DEADZONE_RAD_S = 0.05f;   // 旋转指令大于此值时立即释放航向锁
+inline constexpr float SETTLE_GYRO_RAD_S = 0.10f;       // 松杆后等 |gyro_z| 沉降至此值以内再锁存航向
+inline constexpr float LINEAR_ACTIVE_MPS = 0.05f;       // 线速度高于此值才视为直行并锁存航向
+}
+
+namespace x_lock
+{
+// 高速切入 X-Lock 时先减速至此阈值以下再掰 45° X 型，防止高速急甩或打齿。
+inline constexpr float ENTER_LINEAR_MPS = 0.15f;
+inline constexpr float ENTER_YAW_RAD_S = 0.30f;
 }
 
 namespace safety

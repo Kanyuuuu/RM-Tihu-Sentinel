@@ -51,12 +51,14 @@ struct ChassisStatus
     uint8_t steering_temp_c[4]{};
     uint8_t drive_temp_c[4]{};
 
-    // 本拍驱动功率限制快照（情况 A：仅 4 台驱动电机计入底盘功率检测）。
+    // 本拍驱动功率限制与扩展模式状态快照（情况 A：仅 4 台驱动电机计入底盘功率检测）。
     float available_power_w = 0.0f;
     float predicted_raw_power_w = 0.0f;
     float predicted_power_w = 0.0f;
     float drive_power_scale = 1.0f;
     bool power_limited = false;
+    bool x_lock_engaged = false;
+    bool heading_locked = false;
 };
 
 class Chassis
@@ -98,9 +100,35 @@ public:
 
 private:
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
+    std::array<std::optional<SwerveWheelTarget>, 4> prepareWheelTargets(
+        bool x_lock_active, uint32_t now_ms);
+
+    // 清零斜坡、模式内部状态与四轮闭环（不重置计时基准与入陀螺参考角）。
+    void clearMotionStates();
 
     // 复位控制器、目标和计时基准。
     void resetControl();
+
+    void handleModeTransition(
+        ChassisMode previous_mode,
+        const ChassisCommand& command,
+        const HeadingSample& heading);
+    void updateSpinVelocity(
+        const ChassisCommand& command,
+        const HeadingSample& heading,
+        uint32_t now_ms,
+        float dt_s);
+    void updateFollowGimbalVelocity(
+        const ChassisCommand& command,
+        const HeadingSample& heading,
+        uint32_t now_ms,
+        float dt_s);
+    void updateIndependentVelocity(
+        const ChassisCommand& command,
+        const HeadingSample& heading,
+        uint32_t now_ms,
+        float dt_s);
+    bool updateXLockState(float dt_s);
 
     // 外部依赖：由装配层/任务通过构造函数注入。
     ICanBus& steering_bus_;
@@ -110,13 +138,19 @@ private:
     // 顺序固定为左前、右前、右后、左后。
     SwerveModule modules_[4];
 
-    // 本拍控制采用的模式、参考系平移状态与整车速度。
+    // 模式参考系状态与外环控制器。
     float entry_yaw_rad_{};
-    ramp::Vec2 spin_ref_velocity_{};
+    ramp::Vec2 ref_velocity_{};
+    float spin_phase_rad_{};
+    float locked_yaw_rad_{};
     bool spin_blocked_{};
     bool over_temp_latched_{};
+    bool heading_locked_{};
+    bool x_lock_engaged_{};
     ChassisMode mode_ = ChassisMode::NoForce;
     ChassisVelocity control_velocity_{};
+    PID follow_yaw_pid_{chassis_config::follow::YAW_PID};
+    PID heading_hold_pid_{chassis_config::heading_hold::YAW_PID};
 
     // 控制计时：用于计算电机闭环的实际时间间隔。
     platform::TickDeltaTimer control_timer_{chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS};

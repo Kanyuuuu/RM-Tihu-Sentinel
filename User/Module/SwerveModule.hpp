@@ -39,6 +39,10 @@ public:
     std::optional<SwerveWheelTarget> prepareTarget(
         SwerveWheelTarget raw_target, uint32_t now_ms);
 
+    // 驻车锁死专用目标：驱动速度置 0，同时允许舵向在 lock_angle_rad 与 lock_angle_rad + π 之间就近旋转（≤90°）。
+    std::optional<SwerveWheelTarget> prepareLockTarget(
+        float lock_angle_rad, uint32_t now_ms);
+
     // 设置转向速度环参数。
     // 参数非法时保持原值；参数实际改变时复位速度 PID。
     bool setSteeringSpeedGains(float kp, float ki, float kd);
