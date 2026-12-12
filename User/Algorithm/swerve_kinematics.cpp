@@ -120,7 +120,8 @@ ChassisVelocity referenceToBody(ChassisVelocity input, float reference_in_body_r
     return {c * input.vx - s * input.vy, s * input.vx + c * input.vy, wz};
 }
 
-std::optional<ChassisVelocity> estimateBodyVelocity(const std::array<WheelMotion, 4>& wheels)
+std::optional<BodyVelocityEstimate> estimateBodyVelocityWithResidual(
+    const std::array<WheelMotion, 4>& wheels)
 {
     WheelPosition center{};
     for (const auto& wheel : wheels)
@@ -134,22 +135,49 @@ std::optional<ChassisVelocity> estimateBodyVelocity(const std::array<WheelMotion
     float mean_vy = 0.0f;
     float moment = 0.0f;
     float radius_squared_sum = 0.0f;
-    for (const auto& wheel : wheels)
+    float mean_wheel_speed = 0.0f;
+    std::array<float, 4> wheel_vx{};
+    std::array<float, 4> wheel_vy{};
+    for (std::size_t i = 0; i < wheels.size(); ++i)
     {
+        const auto& wheel = wheels[i];
         const float x = wheel.position.x_m - center.x_m;
         const float y = wheel.position.y_m - center.y_m;
-        const float wheel_vx = wheel.speed_mps * std::cos(wheel.angle_rad);
-        const float wheel_vy = wheel.speed_mps * std::sin(wheel.angle_rad);
-        mean_vx += wheel_vx / wheels.size();
-        mean_vy += wheel_vy / wheels.size();
-        moment += x * wheel_vy - y * wheel_vx;
+        wheel_vx[i] = wheel.speed_mps * std::cos(wheel.angle_rad);
+        wheel_vy[i] = wheel.speed_mps * std::sin(wheel.angle_rad);
+        mean_vx += wheel_vx[i] / wheels.size();
+        mean_vy += wheel_vy[i] / wheels.size();
+        moment += x * wheel_vy[i] - y * wheel_vx[i];
         radius_squared_sum += x * x + y * y;
+        mean_wheel_speed += std::fabs(wheel.speed_mps) / wheels.size();
     }
     if (!(radius_squared_sum > 0.0f))
         return std::nullopt;
     const float wz = moment / radius_squared_sum;
     const ChassisVelocity velocity{mean_vx + wz * center.y_m, mean_vy - wz * center.x_m, wz};
-    if (!std::isfinite(velocity.vx) || !std::isfinite(velocity.vy) || !std::isfinite(wz))
+    if (!std::isfinite(velocity.vx) || !std::isfinite(velocity.vy) ||
+        !std::isfinite(wz) || !std::isfinite(mean_wheel_speed))
         return std::nullopt;
-    return velocity;
+
+    // 反代刚体速度到四轮位，计算四轮实测矢量与理想刚体矢量的 RMS 残差。
+    float sq_err_sum = 0.0f;
+    for (std::size_t i = 0; i < wheels.size(); ++i)
+    {
+        const float rigid_vx = velocity.vx - velocity.wz * wheels[i].position.y_m;
+        const float rigid_vy = velocity.vy + velocity.wz * wheels[i].position.x_m;
+        const float dvx = wheel_vx[i] - rigid_vx;
+        const float dvy = wheel_vy[i] - rigid_vy;
+        sq_err_sum += dvx * dvx + dvy * dvy;
+    }
+    const float residual_mps = std::sqrt(sq_err_sum / static_cast<float>(wheels.size()));
+    if (!std::isfinite(residual_mps))
+        return std::nullopt;
+
+    return BodyVelocityEstimate{velocity, residual_mps, mean_wheel_speed};
+}
+
+std::optional<ChassisVelocity> estimateBodyVelocity(const std::array<WheelMotion, 4>& wheels)
+{
+    const auto estimate = estimateBodyVelocityWithResidual(wheels);
+    return estimate ? std::optional<ChassisVelocity>{estimate->velocity} : std::nullopt;
 }

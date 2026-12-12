@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <numbers>
+#include "User/Algorithm/chassis_odometry.hpp"
 #include "User/Algorithm/swerve_kinematics.hpp"
 #include "User/Control/pid.hpp"
 #include "User/Control/power_limiter.hpp"
@@ -32,12 +33,12 @@ namespace chassis_config
 namespace geometry
 {
 // 沿用当前工程的尺寸占位值，实车装配后确认。
-inline constexpr float WHEELBASE_M = 0.32f;
-inline constexpr float TRACK_WIDTH_M = 0.32f;
+inline constexpr float WHEELBASE_M = 0.318f;
+inline constexpr float TRACK_WIDTH_M = 0.318f;
 
 // 尚未确定，0 表示未配置。
 // 后续接入速度换算前必须检查 > 0。
-inline constexpr float WHEEL_RADIUS_M = 0.045f;
+inline constexpr float WHEEL_RADIUS_M = 0.048f;
 
 // 沿用当前 M3508 驱动中的原装减速箱参数。
 inline constexpr float DRIVE_GEAR_RATIO = M3508::GEAR_RATIO_P19;
@@ -61,7 +62,7 @@ inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
         .position = {+geometry::HALF_LENGTH_M, +geometry::HALF_WIDTH_M},
         .steering_id = 4,
         .drive_id = 4,
-        .steering_zero_raw = 3909,
+        .steering_zero_raw = 3772,
         .steering_direction = -1,
         .drive_direction = +1
     },
@@ -69,11 +70,11 @@ inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
     // 1：右前
     {
         .position = {+geometry::HALF_LENGTH_M, -geometry::HALF_WIDTH_M},
-        .steering_id = 1,
-        .drive_id = 1,
-        .steering_zero_raw = 4499,
+        .steering_id = 3,
+        .drive_id = 3,
+        .steering_zero_raw = 3069,
         .steering_direction = -1,
-        .drive_direction = +1
+        .drive_direction = -1
     },
 
     // 2：右后
@@ -81,7 +82,7 @@ inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
         .position = {-geometry::HALF_LENGTH_M, -geometry::HALF_WIDTH_M},
         .steering_id = 2,
         .drive_id = 2,
-        .steering_zero_raw = 3571,
+        .steering_zero_raw = 3680,
         .steering_direction = -1,
         .drive_direction = -1
     },
@@ -89,11 +90,11 @@ inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
     // 3：左后
     {
         .position = {-geometry::HALF_LENGTH_M, +geometry::HALF_WIDTH_M},
-        .steering_id = 3,
-        .drive_id = 3,
-        .steering_zero_raw = 3112,
+        .steering_id = 1,
+        .drive_id = 1,
+        .steering_zero_raw = 4441,
         .steering_direction = -1,
-        .drive_direction = -1
+        .drive_direction = +1
     }
 }};
 }
@@ -101,7 +102,7 @@ inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
 namespace control
 {
 // 转子 RPM → 电流协议原始值。
-inline constexpr PidDefaults DRIVE_SPEED{15.0f, 5.0f, 0.0f, 10000.0f};
+inline constexpr PidDefaults DRIVE_SPEED{21.0f, 1.0f, 0.0f, 10000.0f};
 inline constexpr PidDefaults STEERING_SPEED{25.0f, 10.0f, 0.0f, 10000.0f};
 // 舵角 rad → 舵向角速度 rad/s。
 inline constexpr PidDefaults STEERING_ANGLE{50.5f, 0.0f, 0.20f, 30.0f};
@@ -117,7 +118,7 @@ namespace tuning
 {
 // 3508 输出轴角度 deg → 输出轴 RPM。
 inline constexpr PidDefaults DRIVE_ANGLE{16.0f, 0.0f, 0.45f, 300.0f};
-inline constexpr unsigned MODULE_INDEX = 3;  // 0 左前、1 右前、2 右后、3 左后
+inline constexpr unsigned MODULE_INDEX = 1;  // 0 左前、1 右前、2 右后、3 左后
 inline constexpr float DRIVE_MAX_ROTOR_RPM = 10000.0f;
 inline constexpr float STEERING_MAX_ROTOR_RPM = 300.0f;
 inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
@@ -126,7 +127,7 @@ inline constexpr float CLOCK_STICK_DEADZONE = 0.08f;
 namespace remote
 {
 inline constexpr float MAX_LINEAR_MPS = 3.0f;
-inline constexpr float MAX_YAW_RAD_S = 5.5f;
+inline constexpr float MAX_YAW_RAD_S = 10.5f;
 inline constexpr float STICK_DEADZONE = 0.05f;  // 死区阈值，死区外线性重映射到 [0, 1]
 }
 
@@ -200,6 +201,21 @@ inline constexpr power_limiter::DrivePowerConfig CONFIG = {
     .buffer_kp_w_per_j = 2.0f,
     .max_surplus_boost_w = 20.0f,
     .min_available_power_w = 20.0f
+};
+}
+
+namespace odometry
+{
+// 2D 轮-惯耦合里程计与双残差打滑检测初始配置（可按实车录波微调）。
+inline constexpr OdometryConfig CONFIG = {
+    .heading_timeout_ms = spin::HEADING_TIMEOUT_MS,
+    .slip_wz_base_threshold_rad_s = 0.6f,
+    .slip_wz_rel_ratio = 0.25f,
+    .slip_kinematic_base_mps = 0.25f,
+    .slip_kinematic_rel_ratio = 0.15f,
+    .slip_recover_ratio = 0.6f,
+    .slip_confirm_time_s = 0.02f,
+    .slip_recover_time_s = 0.05f
 };
 }
 

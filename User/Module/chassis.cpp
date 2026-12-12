@@ -660,7 +660,7 @@ ChassisOutputResult Chassis::sendOutput(const Currents& currents)
     return output;
 }
 
-std::optional<ChassisVelocity> Chassis::measuredVelocity(uint32_t now_ms) const
+std::optional<BodyVelocityEstimate> Chassis::measuredVelocityEstimate(uint32_t now_ms) const
 {
     std::array<WheelMotion, 4> wheels{};
     for (std::size_t i = 0; i < wheels.size(); ++i)
@@ -670,5 +670,11 @@ std::optional<ChassisVelocity> Chassis::measuredVelocity(uint32_t now_ms) const
             return std::nullopt;
         wheels[i] = motion.value();
     }
-    return estimateBodyVelocity(wheels);
+    return estimateBodyVelocityWithResidual(wheels);
+}
+
+std::optional<ChassisVelocity> Chassis::measuredVelocity(uint32_t now_ms) const
+{
+    const auto estimate = measuredVelocityEstimate(now_ms);
+    return estimate ? std::optional<ChassisVelocity>{estimate->velocity} : std::nullopt;
 }

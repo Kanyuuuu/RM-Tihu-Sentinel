@@ -83,6 +83,7 @@ add_library(robot_core OBJECT
     User/Device/DR16.cpp
     User/Device/bmi088.cpp
 
+    User/Algorithm/chassis_odometry.cpp
     User/Algorithm/mahony.cpp
     User/Algorithm/swerve_kinematics.cpp
 
@@ -166,6 +167,12 @@ add_firmware_target(chassis-motion-check
     DEFINES CHASSIS_MOTION_TRACE=1
 )
 
+# 按需构建目标：带 VOFA 2D 里程计与双残差打滑遥测的正式底盘（12 通道，沿用 115200 bps）
+add_firmware_target(chassis-odometry-check
+    SOURCES ${CHASSIS_NORMAL_SOURCES}
+    DEFINES CHASSIS_ODOMETRY_TRACE=1
+)
+
 # 按需构建目标：整车四轮直线阶跃调参固件
 add_firmware_target(chassis-drive-step
     SOURCES User/App/chassis_step_app.cpp
@@ -216,6 +223,7 @@ add_custom_target(all-firmware
     DEPENDS
         ${CMAKE_PROJECT_NAME}
         chassis-motion-check
+        chassis-odometry-check
         chassis-drive-step
         swerve-drive-speed
         swerve-drive-angle
