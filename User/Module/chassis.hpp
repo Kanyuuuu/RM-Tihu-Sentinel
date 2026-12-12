@@ -7,8 +7,21 @@
 #include "User/Control/ramp.hpp"
 #include "User/Module/SwerveModule.hpp"
 #include "User/Module/chassis_command.hpp"
+#include "User/Module/gimbal_yaw_sample.hpp"
 #include "User/Module/heading_sample.hpp"
 #include "User/Platform/delta_timer.hpp"
+
+// 单拍底盘控制的全部外部只读输入：将控制意图与外部传感/电源反馈解耦。
+struct ChassisCycleInput
+{
+    ChassisCommand command{};
+    bool command_fresh = false;
+    uint32_t now_ms = 0U;
+    uint32_t now_tick = 0U;
+    HeadingSample heading{};
+    GimbalYawSample gimbal_yaw{};
+    power_limiter::PowerInput power{};
+};
 
 // 本次输出的打包结果，以及两张 CAN 帧各自的提交结果。
 struct ChassisOutputResult
@@ -80,11 +93,7 @@ public:
     void updateFeedback();
 
     // 执行本周期底盘控制流程，返回四组电流给定。
-    Currents runControlCycle(
-        const ChassisCommand& command, bool command_fresh,
-        uint32_t now_ms, uint32_t now_tick,
-        const HeadingSample& heading = {},
-        const power_limiter::PowerInput& power_input = {});
+    Currents runControlCycle(const ChassisCycleInput& input);
 
     // 将传入的四组给定打包并提交到 CAN。
     ChassisOutputResult sendOutput(const Currents& currents);
@@ -112,23 +121,10 @@ private:
 
     void handleModeTransition(
         ChassisMode previous_mode,
-        const ChassisCommand& command,
-        const HeadingSample& heading);
-    void updateSpinVelocity(
-        const ChassisCommand& command,
-        const HeadingSample& heading,
-        uint32_t now_ms,
-        float dt_s);
-    void updateFollowGimbalVelocity(
-        const ChassisCommand& command,
-        const HeadingSample& heading,
-        uint32_t now_ms,
-        float dt_s);
-    void updateIndependentVelocity(
-        const ChassisCommand& command,
-        const HeadingSample& heading,
-        uint32_t now_ms,
-        float dt_s);
+        const ChassisCycleInput& input);
+    void updateSpinVelocity(const ChassisCycleInput& input, float dt_s);
+    void updateFollowGimbalVelocity(const ChassisCycleInput& input, float dt_s);
+    void updateIndependentVelocity(const ChassisCycleInput& input, float dt_s);
     bool updateXLockState(float dt_s);
 
     // 外部依赖：由装配层/任务通过构造函数注入。

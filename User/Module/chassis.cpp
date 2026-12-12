@@ -174,9 +174,10 @@ void Chassis::resetControl()
     control_timer_.reset();
 }
 
-static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh)
+static ChassisMode resolveMode(const ChassisCycleInput& input)
 {
-    const bool allowed = command_fresh && command.enabled;
+    const auto& command = input.command;
+    const bool allowed = input.command_fresh && command.enabled;
     if (!allowed)
     {
         return ChassisMode::NoForce;
@@ -195,10 +196,9 @@ static ChassisMode resolveMode(const ChassisCommand& command, bool command_fresh
                 std::isfinite(command.spin_speed_rad_s))
             ? ChassisMode::Spin : ChassisMode::NoForce;
     case ChassisMode::FollowGimbal:
-        return (command.gimbal_yaw_valid &&
+        return (input.gimbal_yaw.fresh(input.now_ms, chassis_config::follow::YAW_TIMEOUT_MS) &&
                 std::isfinite(command.velocity.vx) &&
                 std::isfinite(command.velocity.vy) &&
-                std::isfinite(command.gimbal_yaw_rel_rad) &&
                 std::isfinite(command.follow_offset_rad))
             ? ChassisMode::FollowGimbal : ChassisMode::NoForce;
     case ChassisMode::XLock:
@@ -250,8 +250,7 @@ std::array<std::optional<SwerveWheelTarget>, 4> Chassis::prepareWheelTargets(
 
 void Chassis::handleModeTransition(
     ChassisMode previous_mode,
-    const ChassisCommand& command,
-    const HeadingSample& heading)
+    const ChassisCycleInput& input)
 {
     if (mode_ == previous_mode)
     {
@@ -278,7 +277,7 @@ void Chassis::handleModeTransition(
 
     if (mode_ == ChassisMode::Spin)
     {
-        entry_yaw_rad_ = heading.yaw_rad;
+        entry_yaw_rad_ = input.heading.yaw_rad;
         // 进入瞬间车体系与进入参考系重合，承接当前速度实现无跳变切入。
         ref_velocity_ = {control_velocity_.vx, control_velocity_.vy};
         spin_phase_rad_ = 0.0f;
@@ -287,7 +286,7 @@ void Chassis::handleModeTransition(
     {
         follow_yaw_pid_.reset();
         // 将当前车体线速度反旋转回云台参考系，实现切入跟随模式零跳变。
-        const auto ref = referenceToBody(control_velocity_, -command.gimbal_yaw_rel_rad, 0.0f);
+        const auto ref = referenceToBody(control_velocity_, -input.gimbal_yaw.yaw_rel_rad, 0.0f);
         ref_velocity_ = {ref.vx, ref.vy};
     }
     else if (mode_ == ChassisMode::XLock)
@@ -301,13 +300,11 @@ void Chassis::handleModeTransition(
     }
 }
 
-void Chassis::updateSpinVelocity(
-    const ChassisCommand& command,
-    const HeadingSample& heading,
-    uint32_t now_ms,
-    float dt_s)
+void Chassis::updateSpinVelocity(const ChassisCycleInput& input, float dt_s)
 {
-    const uint32_t heading_age_ms = now_ms - heading.sample_ms;
+    const auto& command = input.command;
+    const auto& heading = input.heading;
+    const uint32_t heading_age_ms = input.now_ms - heading.sample_ms;
     const float heading_age_s =
         heading_age_ms < chassis_config::spin::HEADING_TIMEOUT_MS
             ? static_cast<float>(heading_age_ms) * 0.001f
@@ -360,13 +357,12 @@ void Chassis::updateSpinVelocity(
     );
 }
 
-void Chassis::updateFollowGimbalVelocity(
-    const ChassisCommand& command,
-    const HeadingSample& heading,
-    uint32_t now_ms,
-    float dt_s)
+void Chassis::updateFollowGimbalVelocity(const ChassisCycleInput& input, float dt_s)
 {
     using namespace chassis_config::follow;
+    const auto& command = input.command;
+    const auto& heading = input.heading;
+    const float gimbal_yaw_rel_rad = input.gimbal_yaw.yaw_rel_rad;
 
     ref_velocity_ = ramp::step2D(
         ref_velocity_,
@@ -375,13 +371,13 @@ void Chassis::updateFollowGimbalVelocity(
         dt_s
     );
 
-    float yaw_error_rad = wrapAngleRad(command.gimbal_yaw_rel_rad - command.follow_offset_rad);
+    float yaw_error_rad = wrapAngleRad(gimbal_yaw_rel_rad - command.follow_offset_rad);
     if (std::fabs(yaw_error_rad) <= DEADZONE_RAD)
     {
         yaw_error_rad = 0.0f;
     }
 
-    const bool imu_fresh = heading.fresh(now_ms, chassis_config::spin::HEADING_TIMEOUT_MS);
+    const bool imu_fresh = heading.fresh(input.now_ms, chassis_config::spin::HEADING_TIMEOUT_MS);
     const float gyro_z = imu_fresh ? heading.gyro_z_rad_s : 0.0f;
     const float target_wz = follow_yaw_pid_.updateWithFeedbackRate(yaw_error_rad, gyro_z, dt_s);
     const float wz = ramp::step(
@@ -393,17 +389,15 @@ void Chassis::updateFollowGimbalVelocity(
 
     control_velocity_ = referenceToBody(
         {ref_velocity_.x, ref_velocity_.y, 0.0f},
-        command.gimbal_yaw_rel_rad,
+        gimbal_yaw_rel_rad,
         wz
     );
 }
 
-void Chassis::updateIndependentVelocity(
-    const ChassisCommand& command,
-    const HeadingSample& heading,
-    uint32_t now_ms,
-    float dt_s)
+void Chassis::updateIndependentVelocity(const ChassisCycleInput& input, float dt_s)
 {
+    const auto& command = input.command;
+    const auto& heading = input.heading;
     const ramp::Vec2 linear = ramp::step2D(
         {control_velocity_.vx, control_velocity_.vy},
         {command.velocity.vx, command.velocity.vy},
@@ -412,7 +406,7 @@ void Chassis::updateIndependentVelocity(
     );
 
     float target_wz = command.velocity.wz;
-    const bool imu_fresh = heading.fresh(now_ms, chassis_config::spin::HEADING_TIMEOUT_MS);
+    const bool imu_fresh = heading.fresh(input.now_ms, chassis_config::spin::HEADING_TIMEOUT_MS);
 
     if (!command.heading_hold || !imu_fresh)
     {
@@ -502,14 +496,16 @@ bool Chassis::updateXLockState(float dt_s)
     return x_lock_engaged_;
 }
 
-Chassis::Currents Chassis::runControlCycle(
-    const ChassisCommand& command, bool command_fresh,
-    uint32_t now_ms, uint32_t now_tick,
-    const HeadingSample& heading,
-    const power_limiter::PowerInput& power_input)
+Chassis::Currents Chassis::runControlCycle(const ChassisCycleInput& input)
 {
+    const auto& command = input.command;
+    const bool command_fresh = input.command_fresh;
+    const uint32_t now_ms = input.now_ms;
+    const uint32_t now_tick = input.now_tick;
+    const auto& heading = input.heading;
+
     const auto previous_mode = mode_;
-    mode_ = resolveMode(command, command_fresh);
+    mode_ = resolveMode(input);
 
     bool all_motors_online = true;
     bool any_over_temp = false;
@@ -568,7 +564,7 @@ Chassis::Currents Chassis::runControlCycle(
         return {};
     }
 
-    handleModeTransition(previous_mode, command, heading);
+    handleModeTransition(previous_mode, input);
 
     const float dt_s = control_timer_.step(now_tick);
     if (dt_s <= 0.0f)
@@ -582,16 +578,16 @@ Chassis::Currents Chassis::runControlCycle(
     switch (mode_)
     {
     case ChassisMode::Spin:
-        updateSpinVelocity(command, heading, now_ms, dt_s);
+        updateSpinVelocity(input, dt_s);
         break;
     case ChassisMode::FollowGimbal:
-        updateFollowGimbalVelocity(command, heading, now_ms, dt_s);
+        updateFollowGimbalVelocity(input, dt_s);
         break;
     case ChassisMode::XLock:
         x_lock_active = updateXLockState(dt_s);
         break;
     default:
-        updateIndependentVelocity(command, heading, now_ms, dt_s);
+        updateIndependentVelocity(input, dt_s);
         break;
     }
 
@@ -612,7 +608,7 @@ Chassis::Currents Chassis::runControlCycle(
     }
 
     last_power_result_ = power_limiter::limitDrivePower(
-        power_input, drive_samples, chassis_config::power::CONFIG);
+        input.power, drive_samples, chassis_config::power::CONFIG);
 
     for (uint32_t i = 0; i < currents.size(); ++i)
     {

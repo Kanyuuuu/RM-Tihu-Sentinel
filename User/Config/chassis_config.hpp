@@ -153,6 +153,15 @@ namespace follow
 inline constexpr PidDefaults YAW_PID{5.0f, 0.0f, 0.15f, 5.5f};
 inline constexpr float DEADZONE_RAD =
     1.5f * std::numbers::pi_v<float> / 180.0f;          // 跟随角死区，防止零点微抖
+inline constexpr uint32_t YAW_TIMEOUT_MS = 50;          // 云台相对偏航角样本独立超时时间，ms
+}
+
+namespace arbiter
+{
+// 上位机自动导航命令独立超时时间，ms。
+inline constexpr uint32_t AUTO_CMD_TIMEOUT_MS = 100;
+// 赛场无遥控全自动哨兵许可（默认 false 保守安全，待实车联调上位机导航时按需显式开启）。
+inline constexpr bool ALLOW_AUTO_WITHOUT_REMOTE = false;
 }
 
 namespace heading_hold
