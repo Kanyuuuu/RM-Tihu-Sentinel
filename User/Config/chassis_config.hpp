@@ -8,6 +8,7 @@
 #include "User/Control/pid.hpp"
 #include "User/Control/power_limiter.hpp"
 #include "User/Device/M3508.hpp"
+#include "User/Module/safety_monitor.hpp"
 
 // 一个安装位置对应一条配置，不保存运行状态。
 struct SwerveModuleConfig
@@ -177,6 +178,18 @@ namespace safety
 inline constexpr uint8_t MOTOR_OVER_TEMP_C = 85;     // 触发过温停机保护阈值，℃
 inline constexpr uint8_t MOTOR_TEMP_RECOVER_C = 75;  // 过温保护恢复阈值（滞回防抽搐），℃
 static_assert(MOTOR_TEMP_RECOVER_C < MOTOR_OVER_TEMP_C);
+
+inline constexpr uint32_t MONITOR_PERIOD_MS = 20;    // Safety_Monitor_Task 周期（50 Hz）
+inline constexpr uint32_t KEY_DEBOUNCE_MS = 40;      // 板载 KEY 按键消抖时间，ms
+inline constexpr uint32_t KEY_LONG_PRESS_MS = 1000;  // 长按切换全局静音阈值，ms
+
+inline constexpr SafetyMonitorConfig MONITOR_CONFIG = {
+    .startup_grace_ms = 3000U,
+    .task_heartbeat_timeout_ms = 300U,
+    .alarm_burst_limit = 2U,
+    .buzzer_enabled_by_default = true,
+    .buzzer_volume_duty = 0.25f  // 柔和音量占空比（与大疆原厂 41/84 ≈ 0.488 相比桌面不刺耳）
+};
 }
 
 namespace power

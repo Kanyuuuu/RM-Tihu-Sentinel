@@ -93,8 +93,10 @@ add_library(robot_core OBJECT
     User/Module/Vofa.cpp
     User/Module/IMU.cpp
     User/Module/SwerveModule.cpp
+    User/Module/button_detector.cpp
     User/Module/chassis.cpp
     User/Module/chassis_remote.cpp
+    User/Module/safety_monitor.cpp
 )
 target_include_directories(robot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(robot_core PUBLIC stm32cubemx)
@@ -150,6 +152,7 @@ set(CHASSIS_NORMAL_SOURCES
     User/RTOS/chassis_control_task.cpp
     User/RTOS/comm_service_task.cpp
     User/RTOS/imu_task.cpp
+    User/RTOS/safety_monitor_task.cpp
 )
 
 # 默认主目标：正式四舵轮底盘

@@ -39,6 +39,8 @@ ChassisOdometry odometry{chassis_config::odometry::CONFIG};
 platform::TickDeltaTimer odom_timer{chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS};
 platform::LatestValue<OdometryState> odometry_mailbox;
 platform::LatestValue<OdometryPose> odometry_reset_mailbox;
+platform::LatestValue<ChassisStatus> chassis_status_mailbox;
+platform::LatestValue<TaskHeartbeat> chassis_heartbeat_mailbox;
 
 // 消费 VOFA 功率调试指令，运行期实时生效：
 // power.en > 0.5 开启限功，<= 0.5 关闭；power.lim > 0 设定模拟上限（W），<= 0 恢复默认上限。
@@ -81,6 +83,18 @@ bool peekChassisOdometry(OdometryState& state)
 void requestChassisOdometryReset(const OdometryPose& pose)
 {
     odometry_reset_mailbox.publish(pose);
+}
+
+bool peekChassisStatus(ChassisStatus& status)
+{
+    return chassis_status_mailbox.peek(status);
+}
+
+TaskHeartbeat readChassisHeartbeat()
+{
+    TaskHeartbeat hb{};
+    (void)chassis_heartbeat_mailbox.peek(hb);
+    return hb;
 }
 
 extern "C" void Chassis_Control_Task(void* argument)
@@ -137,11 +151,14 @@ extern "C" void Chassis_Control_Task(void* argument)
         const auto output = chassis.sendOutput(currents);
 
         chassis.updateStatus(command, command_fresh, now_ms, output);
+        const ChassisStatus current_status = chassis.status();
+        chassis_status_mailbox.publish(current_status);
+        chassis_heartbeat_mailbox.publish(TaskHeartbeat{.last_ms = now_ms, .seen = true});
 #ifdef CHASSIS_MOTION_TRACE
         const auto wheel_vel = wheel_estimate
             ? std::optional<ChassisVelocity>{wheel_estimate->velocity}
             : std::nullopt;
-        publishChassisMotion(chassis.status(), heading, wheel_vel, now_ms);
+        publishChassisMotion(current_status, heading, wheel_vel, now_ms);
 #endif
 #ifdef CHASSIS_ODOMETRY_TRACE
         publishChassisOdometry(odom_state);
