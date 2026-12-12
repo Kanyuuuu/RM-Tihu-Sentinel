@@ -96,6 +96,7 @@ add_library(robot_core OBJECT
     User/Module/button_detector.cpp
     User/Module/chassis.cpp
     User/Module/chassis_remote.cpp
+    User/Module/command_arbiter.cpp
     User/Module/safety_monitor.cpp
 )
 target_include_directories(robot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

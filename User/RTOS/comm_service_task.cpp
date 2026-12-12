@@ -14,16 +14,43 @@
 
 namespace
 {
-platform::LatestValue<ChassisCommand> chassis_mailbox;
+platform::LatestValue<ArbiterResult> chassis_mailbox;
+platform::LatestValue<ChassisCommand> auto_chassis_mailbox;
+platform::LatestValue<GimbalYawSample> gimbal_yaw_mailbox;
+platform::LatestValue<CommandSource> active_source_mailbox;
 platform::LatestValue<GimbalCommand> gimbal_mailbox;
 platform::LatestValue<ShooterCommand> shooter_mailbox;
 platform::LatestValue<TaskHeartbeat> comm_heartbeat_mailbox;
 platform::LatestValue<TaskHeartbeat> remote_rx_mailbox;
 }
 
-bool takeChassisCommand(ChassisCommand& command)
+void publishAutoChassisCommand(const ChassisCommand& command)
 {
-    return chassis_mailbox.take(command);
+    auto_chassis_mailbox.publish(command);
+}
+
+void publishGimbalYaw(const GimbalYawSample& sample)
+{
+    gimbal_yaw_mailbox.publish(sample);
+}
+
+bool takeChassisCommand(ArbiterResult& result)
+{
+    return chassis_mailbox.take(result);
+}
+
+GimbalYawSample readGimbalYaw()
+{
+    GimbalYawSample sample{};
+    (void)gimbal_yaw_mailbox.peek(sample);
+    return sample;
+}
+
+CommandSource readActiveCommandSource()
+{
+    CommandSource source = CommandSource::None;
+    (void)active_source_mailbox.peek(source);
+    return source;
 }
 
 bool peekGimbalCommand(GimbalCommand& command)
@@ -57,13 +84,19 @@ extern "C" void Comm_Service_Task(void* argument)
 {
     (void)argument;
 
-    ChassisCommand chassis_command{};
+    ChassisCommand remote_cmd{};
+    bool remote_seen = false;
+    bool remote_estop = true;
+
+    ChassisCommand auto_cmd{};
+    bool auto_seen = false;
+
     GimbalCommand gimbal_command{};
     ShooterCommand shooter_command{};
 
-    // 底盘邮箱从空开始，收到有效遥控帧后再发布。
     gimbal_mailbox.publish(gimbal_command);
     shooter_mailbox.publish(shooter_command);
+    active_source_mailbox.publish(CommandSource::None);
 
     const bool rx_started = board::remoteUart().startReceive();
     configASSERT(rx_started);
@@ -80,9 +113,35 @@ extern "C" void Comm_Service_Task(void* argument)
 
     for (;;)
     {
+        // 1. 先排空串口遥控队列与上位机自动命令槽位，随后再取时，避免新帧时间戳晚于 now_ms。
+        std::optional<uint32_t> latest_rx_ms;
+        for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH; ++i)
+        {
+            if (!board::remoteUart().receive(data, 0))
+                break;
+            if (board::remote().parse(data.data, data.length))
+                latest_rx_ms = data.received_at_ms;
+        }
+        if (latest_rx_ms.has_value())
+        {
+            const auto& rc = board::remote().getNormalizedRC();
+            remote_seen = true;
+            remote_estop = (rc.s2 != DR16Receiver::SW_MID);
+            remote_cmd = chassis_remote::makeCommand(rc, latest_rx_ms.value());
+            remote_rx_mailbox.publish(TaskHeartbeat{
+                .last_ms = latest_rx_ms.value(),
+                .seen = true
+            });
+        }
+
+        if (auto_chassis_mailbox.take(auto_cmd))
+        {
+            auto_seen = true;
+        }
+
         const uint32_t now_ms = platform::nowMs();
 
-        // 周期采样板载 KEY 按键并产生语义事件，通过消息队列投递给安全监控任务消费。
+        // 2. 周期采样板载 KEY 按键并产生语义事件，通过消息队列投递给安全监控任务消费。
         const ButtonEvent key_event = user_key.update(board::isUserKeyPressed(), now_ms);
         if (key_event == ButtonEvent::ShortPress)
         {
@@ -99,34 +158,33 @@ extern "C" void Comm_Service_Task(void* argument)
             });
         }
 
-        // 每批只发布最后一帧有效输入，并保留串口记录的接收时间。
-        std::optional<uint32_t> latest_rx_ms;
-        for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH; ++i)
-        {
-            if (!board::remoteUart().receive(data, 0))
-                break;
-            if (board::remote().parse(data.data, data.length))
-                latest_rx_ms = data.received_at_ms;
-        }
-        if (latest_rx_ms.has_value())
-        {
-            remote_rx_mailbox.publish(TaskHeartbeat{
-                .last_ms = latest_rx_ms.value(),
-                .seen = true
-            });
-            chassis_command = chassis_remote::makeCommand(
-                board::remote().getNormalizedRC(), latest_rx_ms.value());
-            chassis_mailbox.publish(chassis_command);
-        }
+        // 3. 统一多源命令仲裁（遥控急停一票否决 > 遥控手操 > 显式授权自动导航 > NoForce）。
+        const bool remote_fresh =
+            remote_seen &&
+            ((now_ms - remote_cmd.received_at_ms) < chassis_config::timing::COMMAND_TIMEOUT_MS);
+        const bool auto_fresh =
+            auto_seen &&
+            ((now_ms - auto_cmd.received_at_ms) < chassis_config::arbiter::AUTO_CMD_TIMEOUT_MS);
+
+        const ArbiterResult arbitrated = arbitrateChassisCommand(ArbiterInput{
+            .remote_cmd = remote_cmd,
+            .remote_fresh = remote_fresh,
+            .remote_estop = remote_estop,
+            .remote_handover_auto = false,
+            .auto_cmd = auto_cmd,
+            .auto_fresh = auto_fresh,
+            .allow_auto_without_remote = chassis_config::arbiter::ALLOW_AUTO_WITHOUT_REMOTE
+        });
+
+        chassis_mailbox.publish(arbitrated);
+        active_source_mailbox.publish(arbitrated.active_source);
 
         // 云台和发射的映射尚未实现，每周期明确输出失能。
         gimbal_command = {};
-        gimbal_command.received_at_ms =
-            chassis_command.received_at_ms;
+        gimbal_command.received_at_ms = remote_cmd.received_at_ms;
 
         shooter_command = {};
-        shooter_command.received_at_ms =
-            chassis_command.received_at_ms;
+        shooter_command.received_at_ms = remote_cmd.received_at_ms;
 
         gimbal_mailbox.publish(gimbal_command);
         shooter_mailbox.publish(shooter_command);

@@ -111,24 +111,21 @@ extern "C" void Chassis_Control_Task(void* argument)
     static_assert(PERIOD_TICKS > 0);
     uint32_t wake_tick = osKernelGetTickCount();
 
-    ChassisCommand command{};
-    bool command_fresh = false;
+    ArbiterResult arbitrated{};
     power_limiter::PowerInput power_input{};
     power_input.enabled = chassis_config::power::ENABLED_BY_DEFAULT;
 
     for (;;)
     {
-        // 接收底盘请求，保留来源的原始接收时间。
-        if (takeChassisCommand(command))
-        {
-            command_fresh = true;
-        }
+        // 接收仲裁后的底盘请求，保留原始来源时间戳与新鲜度标志。
+        (void)takeChassisCommand(arbitrated);
 
         // 没有读到请求时，也继续执行控制周期。
         chassis.updateFeedback();
 
-        // 在读取反馈之后取时，避免新反馈的时间戳晚于检查时刻。
+        // 在读取反馈与外部样本之后取时，避免新样本的时间戳晚于检查时刻。
         const HeadingSample heading = readImuHeading();
+        const GimbalYawSample gimbal_yaw = readGimbalYaw();
         const uint32_t now_ms = platform::nowMs();
         const uint32_t now_tick = platform::highResTick();
 
@@ -139,18 +136,31 @@ extern "C" void Chassis_Control_Task(void* argument)
         const auto& odom_state = odometry.update(wheel_estimate, heading, now_ms, odom_dt_s);
         odometry_mailbox.publish(odom_state);
 
-        if (now_ms - command.received_at_ms >= chassis_config::timing::COMMAND_TIMEOUT_MS)
+        // 控制侧独立二次超时兜底，防止通信任务停滞时继续沿用旧命令。
+        const uint32_t active_timeout_ms =
+            (arbitrated.active_source == CommandSource::AutoNav)
+                ? chassis_config::arbiter::AUTO_CMD_TIMEOUT_MS
+                : chassis_config::timing::COMMAND_TIMEOUT_MS;
+        if (arbitrated.command_fresh &&
+            (now_ms - arbitrated.command.received_at_ms >= active_timeout_ms))
         {
-            command_fresh = false;
+            arbitrated.command_fresh = false;
         }
 
         updatePowerInputFromVofa(power_input);
 
-        const auto currents = chassis.runControlCycle(
-            command, command_fresh, now_ms, now_tick, heading, power_input);
+        const auto currents = chassis.runControlCycle(ChassisCycleInput{
+            .command = arbitrated.command,
+            .command_fresh = arbitrated.command_fresh,
+            .now_ms = now_ms,
+            .now_tick = now_tick,
+            .heading = heading,
+            .gimbal_yaw = gimbal_yaw,
+            .power = power_input
+        });
         const auto output = chassis.sendOutput(currents);
 
-        chassis.updateStatus(command, command_fresh, now_ms, output);
+        chassis.updateStatus(arbitrated.command, arbitrated.command_fresh, now_ms, output);
         const ChassisStatus current_status = chassis.status();
         chassis_status_mailbox.publish(current_status);
         chassis_heartbeat_mailbox.publish(TaskHeartbeat{.last_ms = now_ms, .seen = true});

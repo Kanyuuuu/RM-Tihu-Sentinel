@@ -30,9 +30,6 @@ struct ChassisCommand
     // Spin 模式使用；基准自转角速度，单位 rad/s，逆时针为正。
     float spin_speed_rad_s = 0.0f;
 
-    // FollowGimbal 模式使用：云台正前方相对底盘车头的偏航角，逆时针为正，单位 rad。
-    float gimbal_yaw_rel_rad = 0.0f;
-
     // FollowGimbal 模式使用：底盘跟随的目标偏置角（0 为正面跟随，±π/4 为 45° 侧身迎敌），单位 rad。
     float follow_offset_rad = 0.0f;
 
@@ -42,9 +39,6 @@ struct ChassisCommand
 
     // 外部运行请求；是否实际执行由底盘决定。
     bool enabled = false;
-
-    // FollowGimbal 模式使用：gimbal_yaw_rel_rad 是否有效；false 时安全降级为 NoForce。
-    bool gimbal_yaw_valid = false;
 
     // Spin 模式使用：是否开启正弦变速小陀螺（默认 false 匀速，由命令抽象层按需开启）。
     bool variable_spin = false;
