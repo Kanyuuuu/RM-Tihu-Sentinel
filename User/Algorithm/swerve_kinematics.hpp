@@ -64,5 +64,20 @@ struct WheelMotion
     float angle_rad;
 };
 
+struct BodyVelocityEstimate
+{
+    ChassisVelocity velocity{};
+    // 四轮实测滚动矢量与最小二乘刚体速度反代值之间的 RMS 残差（m/s）。
+    // 无打滑且标定准确时接近 0；单轮打滑/悬空/卡死或舵角零位偏移时会显著增大。
+    float kinematic_residual_mps = 0.0f;
+    // 四轮实测线速度幅值均值（m/s），用于按运动速度比例放宽一致性阈值。
+    float mean_wheel_speed_mps = 0.0f;
+};
+
+// 用四轮实测滚动速度和舵角反算车体速度，并给出运动学一致性残差。
+std::optional<BodyVelocityEstimate> estimateBodyVelocityWithResidual(
+    const std::array<WheelMotion, 4>& wheels
+);
+
 // 用四轮的实测滚动速度和舵角反算车体速度。轮位重合或数据无效时返回空值。
 std::optional<ChassisVelocity> estimateBodyVelocity(const std::array<WheelMotion, 4>& wheels);

@@ -15,7 +15,7 @@ void appSetup()
     }
 
     // 注册正式底盘运行时 VOFA 调试命令（调度器启动前注册，无并发竞争）。
-    const char* const vofa_commands[] = {"power.en", "power.lim"};
+    const char* const vofa_commands[] = {"power.en", "power.lim", "odom.rst"};
     for (const char* name : vofa_commands)
     {
         const auto id = board::vofa().registerCommand(name);

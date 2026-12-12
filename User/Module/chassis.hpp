@@ -96,6 +96,7 @@ public:
     // 在 updateStatus() 后取得本周期状态副本。
     // 跨任务使用时，由所属任务通过队列发布。
     ChassisStatus status() const;
+    std::optional<BodyVelocityEstimate> measuredVelocityEstimate(uint32_t now_ms) const;
     std::optional<ChassisVelocity> measuredVelocity(uint32_t now_ms) const;
 
 private:
