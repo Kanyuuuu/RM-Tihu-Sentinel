@@ -1,7 +1,10 @@
 #include "User/App/board.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
+#include "iwdg.h"
 #include "main.h"
 #include "spi.h"
 #include "tim.h"
@@ -18,6 +21,7 @@ SpiDevice gyro_spi{hspi1, CS1_Gyro_GPIO_Port, CS1_Gyro_Pin};
 BMI088 imu_sensor{accel_spi, gyro_spi};
 DR16Receiver dr16_receiver{};
 Vofa vofa_channel{};
+uint32_t last_buzzer_arr = 65535U;
 
 void initDwt()
 {
@@ -67,6 +71,8 @@ Vofa& vofa()
 
 bool initBasePeripherals()
 {
+    // 调试器暂停核心时冻结 IWDG，避免单步断点调试期间触发看门狗复位。
+    __HAL_DBGMCU_FREEZE_IWDG();
     initDwt();
 
     // TIM2 是控制闭环和 FreeRTOS 运行统计共用的自由运行计数器。
@@ -103,5 +109,62 @@ void setImuHeaterDuty(float duty)
     const uint32_t period = __HAL_TIM_GET_AUTORELOAD(&htim10) + 1U;
     const uint32_t compare = static_cast<uint32_t>(duty * static_cast<float>(period));
     __HAL_TIM_SET_COMPARE(&htim10, TIM_CHANNEL_1, compare);
+}
+
+void setRgbLed(bool r, bool g, bool b)
+{
+    HAL_GPIO_WritePin(LED_R_GPIO_Port, LED_R_Pin, r ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(LED_G_GPIO_Port, LED_G_Pin, g ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(LED_B_GPIO_Port, LED_B_Pin, b ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+void startBuzzer()
+{
+    last_buzzer_arr = __HAL_TIM_GET_AUTORELOAD(&htim4);
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, 0U);
+    HAL_TIM_Base_Start(&htim4);
+    HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_3);
+}
+
+void setBuzzer(float freq_hz, float volume_duty)
+{
+    if (!std::isfinite(freq_hz) || freq_hz <= 0.0f ||
+        !std::isfinite(volume_duty) || volume_duty <= 0.0f)
+    {
+        __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, 0U);
+        return;
+    }
+
+    // TIM4 已按 84 MHz / 84 = 1 MHz 分频配置，与大疆官方 C 板基准一致。
+    constexpr float BUZZER_TICK_HZ = 1000000.0f;
+    const float clamped_freq = std::clamp(freq_hz, 20.0f, 20000.0f);
+    const float clamped_duty = std::clamp(volume_duty, 0.0f, 0.5f);
+
+    const uint32_t period_ticks = static_cast<uint32_t>(
+        std::lround(BUZZER_TICK_HZ / clamped_freq));
+    const uint32_t arr = (period_ticks > 1U) ? (period_ticks - 1U) : 1U;
+    const uint32_t ccr = static_cast<uint32_t>(
+        std::lround(static_cast<float>(arr + 1U) * clamped_duty));
+
+    if (arr != last_buzzer_arr)
+    {
+        __HAL_TIM_SET_AUTORELOAD(&htim4, arr);
+        if (__HAL_TIM_GET_COUNTER(&htim4) > arr)
+        {
+            __HAL_TIM_SET_COUNTER(&htim4, 0U);
+        }
+        last_buzzer_arr = arr;
+    }
+    __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, ccr);
+}
+
+bool isUserKeyPressed()
+{
+    return HAL_GPIO_ReadPin(KEY_GPIO_Port, KEY_Pin) == GPIO_PIN_RESET;
+}
+
+void feedWatchdog()
+{
+    (void)HAL_IWDG_Refresh(&hiwdg);
 }
 }  // namespace board

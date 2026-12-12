@@ -25,6 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "iwdg.h"
 #include "tim.h"
 /* USER CODE END Includes */
 
@@ -81,7 +82,7 @@ const osThreadAttr_t vofaTask_attributes = {
 };
 /* Definitions for Chassis_Control */
 osThreadId_t Chassis_ControlHandle;
-uint32_t Chassis_ControlBuffer[ 256 ];
+uint32_t Chassis_ControlBuffer[ 512 ];
 osStaticThreadDef_t Chassis_ControlControlBlock;
 const osThreadAttr_t Chassis_Control_attributes = {
   .name = "Chassis_Control",
@@ -276,13 +277,11 @@ void StartDefaultTask(void *argument)
   /* init code for USB_DEVICE */
   MX_USB_DEVICE_Init();
   /* USER CODE BEGIN StartDefaultTask */
-  uint32_t previousWakeTime = osKernelGetTickCount(); 
+  uint32_t previousWakeTime = osKernelGetTickCount();
 
   /* Infinite loop */
   for(;;)
   {
-    HAL_GPIO_TogglePin(LED_G_GPIO_Port, LED_G_Pin);
-
     previousWakeTime += pdMS_TO_TICKS(500);
     osDelayUntil(previousWakeTime);
   }
@@ -353,10 +352,17 @@ __weak void Chassis_Control_Task(void *argument)
 __weak void Safety_Monitor_Task(void *argument)
 {
   /* USER CODE BEGIN Safety_Monitor_Task */
-  /* Infinite loop */
+  /* 默认弱实现：供未覆写安全监控任务的调参固件定时喂狗，避免 IWDG 误复位。 */
+  uint32_t wake_tick = osKernelGetTickCount();
   for(;;)
   {
-    osDelay(1);
+    HAL_IWDG_Refresh(&hiwdg);
+    wake_tick += pdMS_TO_TICKS(50);
+    if (osDelayUntil(wake_tick) != osOK)
+    {
+      osDelay(pdMS_TO_TICKS(50));
+      wake_tick = osKernelGetTickCount();
+    }
   }
   /* USER CODE END Safety_Monitor_Task */
 }
