@@ -65,9 +65,13 @@ bool GM6020::parseFeedbackFrame(const CanFrame& frame)
     }
 
     const uint8_t* data = frame.data;
-
-    feedback_.angle_raw =
+    const uint16_t angle_raw =
         static_cast<uint16_t>((data[0] << 8) | data[1]);
+    if (angle_raw >= 8192U) {
+        return false;
+    }
+
+    feedback_.angle_raw = angle_raw;
 
     feedback_.speed_rpm =
         static_cast<int16_t>((data[2] << 8) | data[3]);

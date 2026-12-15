@@ -64,6 +64,31 @@ DR16Receiver& remote()
     return dr16_receiver;
 }
 
+RemoteUpdate pollRemote()
+{
+    auto& uart = remoteUart();
+    RemoteUpdate update{};
+    BspUart::RxData data{};
+    bool estop_seen = false;
+    for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH && uart.receive(data, 0); ++i)
+    {
+        // 急停优先。一旦读到 S2 上/下档，本批剩余帧只排空，须等下一批有效命令才能恢复。
+        if (!estop_seen && dr16_receiver.parse(data.data, data.length))
+        {
+            update.received_at_ms = data.received_at_ms;
+            estop_seen = dr16_receiver.getNormalizedRC().s2 != DR16Receiver::SW_MID;
+        }
+    }
+
+    // 批末检查，覆盖在排空过程中发生的溢出，防止积压的行驶命令生效。
+    if (uart.discardIfRxInterrupted())
+    {
+        dr16_receiver = {};
+        return {.interrupted = true};
+    }
+    return update;
+}
+
 Vofa& vofa()
 {
     return vofa_channel;

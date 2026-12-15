@@ -3,7 +3,6 @@
 
 #include <cstdint>
 #include <iterator>
-#include <optional>
 
 #include "cmsis_os.h"
 #include "main.h"
@@ -15,6 +14,7 @@
 #include "User/Debug/steering_angle_debug.hpp"
 #include "User/Debug/tuning_input.hpp"
 #include "User/Module/SwerveModule.hpp"
+#include "User/Module/motor_safety.hpp"
 #include "User/Platform/time.hpp"
 
 #define SWERVE_TUNING_DRIVE_SPEED    1
@@ -81,30 +81,41 @@ extern "C" void Chassis_Control_Task(void* argument)
     static_assert(PERIOD_TICKS > 0);
     uint32_t wake_tick = osKernelGetTickCount();
 
-    std::optional<uint32_t> last_rc_rx_ms;
-    BspUart::RxData uart_rx{};
+    tuning_input::RemoteLink remote_link;
+    MotorThermalGuard thermal_guard;
+#if SWERVE_TUNING_MODE == SWERVE_TUNING_DRIVE_SPEED || \
+    SWERVE_TUNING_MODE == SWERVE_TUNING_DRIVE_ANGLE
+    MotorOutputGuard output_guard{MotorOutputGuard::Axes::Drive};
+#else
+    MotorOutputGuard output_guard{MotorOutputGuard::Axes::Steering};
+#endif
+    bool stop_confirmed = false;
 
     for (;;)
     {
-        for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH && board::remoteUart().receive(uart_rx, 0); ++i)
-        {
-            if (board::remote().parse(uart_rx.data, uart_rx.length))
-            {
-                last_rc_rx_ms = uart_rx.received_at_ms;
-            }
-        }
+        const auto rx = board::pollRemote();
 
         wheel.updateFeedback();
 
         const uint32_t now_ms = platform::nowMs();
-        if (last_rc_rx_ms &&
-            now_ms - *last_rc_rx_ms >= chassis_config::timing::COMMAND_TIMEOUT_MS)
-        {
-            last_rc_rx_ms.reset();
-        }
+        const bool remote_online = remote_link.update(
+            rx.received_at_ms, rx.interrupted, now_ms, chassis_config::timing::COMMAND_TIMEOUT_MS);
 
         const auto& rc = board::remote().getNormalizedRC();
-        const bool permitted = last_rc_rx_ms.has_value() && rc.s2 == DR16Receiver::SW_MID;
+#if SWERVE_TUNING_MODE == SWERVE_TUNING_DRIVE_SPEED || \
+    SWERVE_TUNING_MODE == SWERVE_TUNING_DRIVE_ANGLE
+        const bool motor_ready = thermal_guard.updateMotor(
+            wheel.isDriveOnline(now_ms), wheel.drive().feedback().temperature);
+#else
+        const bool motor_ready = thermal_guard.updateMotor(
+            wheel.isSteeringOnline(now_ms), wheel.steering().feedback().temperature);
+#endif
+        // 上电或故障恢复后，先收到健康状态下的新急停档帧，再允许回中档调试。
+        if (!remote_online || !motor_ready || output_guard.fault())
+            stop_confirmed = false;
+        else if (rx.received_at_ms && rc.s2 != DR16Receiver::SW_MID)
+            stop_confirmed = true;
+        const bool permitted = stop_confirmed && rc.s2 == DR16Receiver::SW_MID;
         const float dt_s = control_timer.step();
 
 #if SWERVE_TUNING_MODE == SWERVE_TUNING_DRIVE_SPEED
@@ -137,13 +148,13 @@ extern "C" void Chassis_Control_Task(void* argument)
 
 #if SWERVE_TUNING_MODE == SWERVE_TUNING_DRIVE_SPEED || \
     SWERVE_TUNING_MODE == SWERVE_TUNING_DRIVE_ANGLE
-        (void)wheel.drive().writeCurrentTo(drive_frame, result.current);
+        const bool packed = wheel.drive().writeCurrentTo(drive_frame, result.current);
 #else
-        (void)wheel.steering().writeCurrentTo(steering_frame, result.current);
+        const bool packed = wheel.steering().writeCurrentTo(steering_frame, result.current);
 #endif
 
-        (void)busOf(DRIVE_BUS).sendFrame(drive_frame);
-        (void)busOf(STEERING_BUS).sendFrame(steering_frame);
+        output_guard.submit(busOf(DRIVE_BUS), busOf(STEERING_BUS),
+                            drive_frame, steering_frame, now_ms, packed);
 
         wake_tick += PERIOD_TICKS;
         if (osDelayUntil(wake_tick) != osOK)

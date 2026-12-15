@@ -7,7 +7,10 @@
 SwerveModule::SwerveModule(const SwerveModuleConfig& module_config)
     : config_(module_config),
       steering_(module_config.steering_id),
-      drive_(module_config.drive_id)
+      drive_(module_config.drive_id),
+      drive_speed_pid_(module_config.drive_speed_pid),
+      steering_speed_pid_(module_config.steering_speed_pid),
+      steering_angle_pid_(module_config.steering_angle_pid)
 {
 }
 
@@ -30,6 +33,8 @@ void SwerveModule::updateSteeringFeedback(const CanRxFrame& rx)
 {
     if (!steering_.parseFeedbackFrame(rx.frame))
     {
+        steering_feedback_invalid_ = true;
+        current_angle_rad_ = std::numeric_limits<float>::quiet_NaN();
         return;
     }
 
@@ -40,23 +45,23 @@ void SwerveModule::updateSteeringFeedback(const CanRxFrame& rx)
         config_.steering_zero_raw < COUNTS_PER_TURN &&
         (config_.steering_direction == 1 || config_.steering_direction == -1);
 
-    if (angle_valid)
-    {
-        const int32_t delta = angle_raw - config_.steering_zero_raw;
-        current_angle_rad_ = wrapAngleRad(delta * RAD_PER_COUNT * config_.steering_direction);
-    }
-    else
+    steering_feedback_invalid_ = !angle_valid;
+    if (!angle_valid)
     {
         current_angle_rad_ = std::numeric_limits<float>::quiet_NaN();
+        return;
     }
 
+    const int32_t delta = angle_raw - config_.steering_zero_raw;
+    current_angle_rad_ = wrapAngleRad(delta * RAD_PER_COUNT * config_.steering_direction);
     steering_received_ = true;
     steering_last_rx_ = rx.received_at_ms;
 }
 
 void SwerveModule::updateDriveFeedback(const CanRxFrame& rx)
 {
-    if (!drive_.parseFeedbackFrame(rx.frame))
+    drive_feedback_invalid_ = !drive_.parseFeedbackFrame(rx.frame);
+    if (drive_feedback_invalid_)
     {
         return;
     }
@@ -67,14 +72,14 @@ void SwerveModule::updateDriveFeedback(const CanRxFrame& rx)
 
 bool SwerveModule::isSteeringOnline(uint32_t now_ms) const
 {
-    return steering_received_ &&
+    return steering_received_ && !steering_feedback_invalid_ &&
            (now_ms - steering_last_rx_ <
             chassis_config::timing::MOTOR_FEEDBACK_TIMEOUT_MS);
 }
 
 bool SwerveModule::isDriveOnline(uint32_t now_ms) const
 {
-    return drive_received_ &&
+    return drive_received_ && !drive_feedback_invalid_ &&
            (now_ms - drive_last_rx_ <
             chassis_config::timing::MOTOR_FEEDBACK_TIMEOUT_MS);
 }

@@ -49,15 +49,20 @@ public:
     CommandId registerCommand(const char* name);
 
     // 命令接收：仅由一个接收任务调用。
-    // 支持分批接收一条命令，以及一次接收多条命令。
+    // 支持分批接收一条命令，以及一次接收多条命令。时间戳取每行首字节所在块的接收时刻。
     // 返回本批数据中成功接受的命令数量。
-    std::size_t feed(const uint8_t* data, std::size_t length);
+    std::size_t feed(const uint8_t* data, std::size_t length, uint32_t received_at_ms = 0);
+
+    // 仅由接收任务在 UART 断流后调用，丢弃残行直至下一个换行符。
+    void discardUntilNewline();
+
+    // 阶跃调试任务消费接收中断事件，撤销先前的启动许可。
+    bool takeRxInterruption() { return rx_interrupted_.exchange(false); }
 
     // 命令读取：每个命令约定一个消费任务。
-    // 成功时返回最新值，并清除该命令的待消费标志。
-    // 没有新值时返回 false，不修改 value。
-    bool takeCommand(CommandId id, float& value);
-    bool takeCommand(const char* name, float& value);
+    // 成功时一并读取最新值和可选的接收时间，清除待消费标志；无新值时不改写输出。
+    bool takeCommand(CommandId id, float& value, uint32_t* received_at_ms = nullptr);
+    bool takeCommand(const char* name, float& value, uint32_t* received_at_ms = nullptr);
 
     // 波形数据设置：每个通道约定一个写入任务。
     // 单次 set 只保证一个通道的更新完整。
@@ -91,6 +96,7 @@ private:
     {
         const char* name = nullptr;
         float value = 0.0f;
+        uint32_t received_at_ms = 0;
         bool pending = false;
     };
 
@@ -120,7 +126,9 @@ private:
     // 接收组帧状态：由接收任务维护。
     char line_[64]{};
     std::size_t line_length_ = 0;
+    uint32_t line_started_ms_ = 0;
     bool discard_line_ = false;
+    std::atomic<bool> rx_interrupted_{false};
 
     // 最新波形数据：由各通道所属任务更新。
     float shadow_[CHANNEL_COUNT]{};

@@ -156,9 +156,10 @@ extern "C" void Chassis_Control_Task(void* argument)
             .now_tick = now_tick,
             .heading = heading,
             .gimbal_yaw = gimbal_yaw,
-            .power = power_input
+            .power = power_input,
+            .wheel_estimate = wheel_estimate
         });
-        const auto output = chassis.sendOutput(currents);
+        const auto output = chassis.sendOutput(currents, now_ms);
 
         chassis.updateStatus(arbitrated.command, arbitrated.command_fresh, now_ms, output);
         const ChassisStatus current_status = chassis.status();

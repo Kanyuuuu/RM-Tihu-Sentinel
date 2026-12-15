@@ -185,9 +185,10 @@ bool BspUart::receive(RxData& data, TickType_t wait_ticks)
         platform::CriticalGuard guard;
 
         if (huart_->RxState == HAL_UART_STATE_READY &&
-            huart_->hdmarx->State == HAL_DMA_STATE_READY)
+            huart_->hdmarx->State == HAL_DMA_STATE_READY &&
+            !startDma())
         {
-            startDma();
+            rx_interrupted_.store(true, std::memory_order_release);
         }
     }
 
@@ -196,6 +197,17 @@ bool BspUart::receive(RxData& data, TickType_t wait_ticks)
         &data,
         wait_ticks
     ) == pdPASS;
+}
+
+bool BspUart::discardIfRxInterrupted()
+{
+    if (!rx_interrupted_.exchange(false, std::memory_order_acq_rel))
+        return false;
+
+    // 仅在任务上下文清队列。交换之后再次发生的丢帧会留到下次检查。
+    if (rx_queue_ != nullptr)
+        xQueueReset(rx_queue_);
+    return true;
 }
 
 void BspUart::onReceiveFromISR(uint16_t length)
@@ -212,22 +224,18 @@ void BspUart::onReceiveFromISR(uint16_t length)
     }
     BaseType_t task_woken = pdFALSE;
 
+    bool queued = false;
     if (length > 0 && length <= RX_SIZE)
     {
         rx_data_.received_at_ms = HAL_GetTick();
         rx_data_.length = length;
 
-        // 队列保存副本；满队列时丢弃本次数据。
-        xQueueSendFromISR(
-            rx_queue_,
-            &rx_data_,
-            &task_woken
-        );
+        queued = xQueueSendFromISR(rx_queue_, &rx_data_, &task_woken) == pdPASS;
     }
 
-    // 数据已经复制进队列，可以重新使用 DMA 缓冲区。
-    // 启动失败时，由任务下次 receive() 重试。
-    startDma();
+    // 队列满、UART 接收错误或 DMA 重启失败均标记断流。重启失败由任务在 receive() 中重试。
+    if (!startDma() || !queued)
+        rx_interrupted_.store(true, std::memory_order_release);
 
     portYIELD_FROM_ISR(task_woken);
 }

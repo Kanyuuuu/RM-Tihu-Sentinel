@@ -106,7 +106,7 @@ SystemState SafetyMonitor::resolveSystemState(const SystemHealthSnapshot& snapsh
     {
         return SystemState::OverTemp;
     }
-    if (snapshot.can_bus_off ||
+    if (snapshot.can_bus_off || snapshot.can_tx_fault ||
         !snapshot.chassis_status_valid ||
         !snapshot.all_motors_online)
     {

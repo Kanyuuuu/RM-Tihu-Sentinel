@@ -10,25 +10,6 @@
 #include "User/Device/M3508.hpp"
 #include "User/Module/safety_monitor.hpp"
 
-// 一个安装位置对应一条配置，不保存运行状态。
-struct SwerveModuleConfig
-{
-    // 模块相对底盘中心的位置，车体系，单位 m。
-    WheelPosition position;
-
-    uint8_t steering_id;
-    uint8_t drive_id;
-
-    // 轮组朝向车头时的舵向编码器读数。
-    uint16_t steering_zero_raw;
-
-    // 编码器增大对应轮组逆时针：+1；反之：-1。
-    int8_t steering_direction;
-
-    // 电机正转对应轮组定义的正向行驶：+1；反之：-1。
-    int8_t drive_direction;
-};
-
 namespace chassis_config
 {
 namespace geometry
@@ -48,6 +29,49 @@ inline constexpr float HALF_LENGTH_M = WHEELBASE_M * 0.5f;
 inline constexpr float HALF_WIDTH_M = TRACK_WIDTH_M * 0.5f;
 }
 
+namespace control
+{
+// 全局默认基准 PID（SwerveModuleConfig 未显式填写某环时自动沿用此处）。
+// 转子 RPM → 电流协议原始值。
+inline constexpr PidDefaults DRIVE_SPEED{21.0f, 1.0f, 0.0f, 10000.0f};
+inline constexpr PidDefaults STEERING_SPEED{25.0f, 10.0f, 0.0f, 10000.0f};
+// 舵角 rad → 舵向角速度 rad/s。
+inline constexpr PidDefaults STEERING_ANGLE{50.5f, 0.0f, 0.20f, 30.0f};
+inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
+inline constexpr float MAX_WHEEL_SPEED_MPS = 3.0f;  // 四轮统一等比缩放上限，m/s（实车可调）
+inline constexpr float STEERING_FLIP_HYSTERESIS_RAD =
+    5.0f * std::numbers::pi_v<float> / 180.0f;      // 90° 就近翻转滞回带（5°）
+inline constexpr float LINEAR_ACCEL_MPS2 = 3.0f;    // 平移合成加速度上限，m/s²
+inline constexpr float YAW_ACCEL_RAD_S2 = 6.0f;     // 旋转角加速度上限，rad/s²
+}
+}  // namespace chassis_config
+
+// 一个安装位置对应一条配置，不保存运行状态。
+struct SwerveModuleConfig
+{
+    // 模块相对底盘中心的位置，车体系，单位 m。
+    WheelPosition position;
+
+    uint8_t steering_id;
+    uint8_t drive_id;
+
+    // 轮组朝向车头时的舵向编码器读数。
+    uint16_t steering_zero_raw;
+
+    // 编码器增大对应轮组逆时针：+1；反之：-1。
+    int8_t steering_direction;
+
+    // 电机正转对应轮组定义的正向行驶：+1；反之：-1。
+    int8_t drive_direction;
+
+    // 各轮独立三环 PID（未显式覆写时自动使用 chassis_config::control 默认基准）。
+    PidDefaults drive_speed_pid = chassis_config::control::DRIVE_SPEED;
+    PidDefaults steering_speed_pid = chassis_config::control::STEERING_SPEED;
+    PidDefaults steering_angle_pid = chassis_config::control::STEERING_ANGLE;
+};
+
+namespace chassis_config
+{
 namespace modules
 {
 enum class CanBus { Can1, Can2 };
@@ -55,8 +79,7 @@ inline constexpr CanBus DRIVE_BUS = CanBus::Can2;
 inline constexpr CanBus STEERING_BUS = CanBus::Can1;
 
 // 索引固定为左前、右前、右后、左后。
-// ID 是通信地址，不由索引推算。
-// 零位、方向目前都是占位值，后续按实物标定。
+// ID 是通信地址，不由索引推算；三环 PID 默认共用 chassis_config::control 基准，需单轮微调时再按需覆写。
 inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
     // 0：左前
     {
@@ -98,21 +121,6 @@ inline constexpr std::array<SwerveModuleConfig, 4> MODULES = {{
         .drive_direction = +1
     }
 }};
-}
-
-namespace control
-{
-// 转子 RPM → 电流协议原始值。
-inline constexpr PidDefaults DRIVE_SPEED{21.0f, 1.0f, 0.0f, 10000.0f};
-inline constexpr PidDefaults STEERING_SPEED{25.0f, 10.0f, 0.0f, 10000.0f};
-// 舵角 rad → 舵向角速度 rad/s。
-inline constexpr PidDefaults STEERING_ANGLE{50.5f, 0.0f, 0.20f, 30.0f};
-inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
-inline constexpr float MAX_WHEEL_SPEED_MPS = 3.0f;  // 四轮统一等比缩放上限，m/s（实车可调）
-inline constexpr float STEERING_FLIP_HYSTERESIS_RAD =
-    5.0f * std::numbers::pi_v<float> / 180.0f;      // 90° 就近翻转滞回带（5°）
-inline constexpr float LINEAR_ACCEL_MPS2 = 3.0f;    // 平移合成加速度上限，m/s²
-inline constexpr float YAW_ACCEL_RAD_S2 = 6.0f;     // 旋转角加速度上限，rad/s²
 }
 
 namespace tuning
@@ -180,6 +188,9 @@ namespace x_lock
 // 高速切入 X-Lock 时先减速至此阈值以下再掰 45° X 型，防止高速急甩或打齿。
 inline constexpr float ENTER_LINEAR_MPS = 0.15f;
 inline constexpr float ENTER_YAW_RAD_S = 0.30f;
+// 指令与实测速度同时满足阈值的连续控制周期数。
+inline constexpr uint32_t XLOCK_CONFIRM_CYCLES = 3U;
+static_assert(XLOCK_CONFIRM_CYCLES > 0U);
 }
 
 namespace safety
@@ -187,6 +198,11 @@ namespace safety
 inline constexpr uint8_t MOTOR_OVER_TEMP_C = 85;     // 触发过温停机保护阈值，℃
 inline constexpr uint8_t MOTOR_TEMP_RECOVER_C = 75;  // 过温保护恢复阈值（滞回防抽搐），℃
 static_assert(MOTOR_TEMP_RECOVER_C < MOTOR_OVER_TEMP_C);
+
+// 任一路连续提交失败或上拍电流帧仍积压时停机。两路连续正常提交零帧后才恢复。
+inline constexpr uint32_t CAN_TX_FAILURE_LIMIT = 3U;
+inline constexpr uint32_t CAN_TX_RECOVERY_CYCLES = 3U;
+static_assert(CAN_TX_FAILURE_LIMIT > 0U && CAN_TX_RECOVERY_CYCLES > 0U);
 
 inline constexpr uint32_t MONITOR_PERIOD_MS = 20;    // Safety_Monitor_Task 周期（50 Hz）
 inline constexpr uint32_t KEY_DEBOUNCE_MS = 40;      // 板载 KEY 按键消抖时间，ms

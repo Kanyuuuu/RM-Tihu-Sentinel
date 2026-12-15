@@ -26,6 +26,12 @@ struct CanRxFrame
     uint32_t received_at_ms = 0;
 };
 
+struct CanTxResult
+{
+    bool submitted = false;         // 本帧已提交至本机邮箱，不代表对端收到。
+    bool replaced_pending = false;  // 提交前发现同 ID 的上一周期帧仍挂起，撤销请求不保证拦截在途帧。
+};
+
 // 单帧最新值接收邮箱：面向电机/传感器等状态型反馈（单写入者 ISR，单读取者任务）。
 // 通过奇偶版本计数 + 原子字数组实现符合 ISO C++20 内存模型的零关中断无锁读取。
 class CanMailbox
@@ -131,6 +137,12 @@ public:
     }
 
     virtual bool sendFrame(const CanFrame& frame) = 0;
+
+    // 周期给定只关心最新值。支持撤销的总线仅替换由本接口提交的同 ID 旧帧。
+    virtual CanTxResult sendLatestFrame(const CanFrame& frame)
+    {
+        return {sendFrame(frame), false};
+    }
 
     // 按标准帧 ID 独占订阅接收回调（0x000~0x7FF）。
     // ID 无效、回调为空、已被占用或路由表已满时返回 false。

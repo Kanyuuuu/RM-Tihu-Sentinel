@@ -1,5 +1,7 @@
 #include "User/RTOS/comm_service_task.hpp"
 
+#include <atomic>
+
 #include "cmsis_os.h"
 
 #include "User/App/board.hpp"
@@ -9,8 +11,6 @@
 #include "User/Platform/sync.hpp"
 #include "User/Platform/time.hpp"
 #include "User/RTOS/safety_monitor_task.hpp"
-
-#include <optional>
 
 namespace
 {
@@ -22,6 +22,11 @@ platform::LatestValue<GimbalCommand> gimbal_mailbox;
 platform::LatestValue<ShooterCommand> shooter_mailbox;
 platform::LatestValue<TaskHeartbeat> comm_heartbeat_mailbox;
 platform::LatestValue<TaskHeartbeat> remote_rx_mailbox;
+
+static_assert(std::atomic<bool>::is_always_lock_free);
+std::atomic<bool> auto_without_remote_allowed{
+    chassis_config::arbiter::ALLOW_AUTO_WITHOUT_REMOTE
+};
 }
 
 void publishAutoChassisCommand(const ChassisCommand& command)
@@ -32,6 +37,11 @@ void publishAutoChassisCommand(const ChassisCommand& command)
 void publishGimbalYaw(const GimbalYawSample& sample)
 {
     gimbal_yaw_mailbox.publish(sample);
+}
+
+void setAutoWithoutRemoteAllowed(bool allowed)
+{
+    auto_without_remote_allowed.store(allowed, std::memory_order_release);
 }
 
 bool takeChassisCommand(ArbiterResult& result)
@@ -87,6 +97,7 @@ extern "C" void Comm_Service_Task(void* argument)
     ChassisCommand remote_cmd{};
     bool remote_seen = false;
     bool remote_estop = true;
+    bool remote_interrupted = false;
 
     ChassisCommand auto_cmd{};
     bool auto_seen = false;
@@ -104,7 +115,6 @@ extern "C" void Comm_Service_Task(void* argument)
     constexpr uint32_t period_ticks = pdMS_TO_TICKS(5);
     static_assert(period_ticks > 0);
 
-    BspUart::RxData data{};
     ButtonDetector user_key{
         chassis_config::safety::KEY_DEBOUNCE_MS,
         chassis_config::safety::KEY_LONG_PRESS_MS
@@ -114,22 +124,28 @@ extern "C" void Comm_Service_Task(void* argument)
     for (;;)
     {
         // 1. 先排空串口遥控队列与上位机自动命令槽位，随后再取时，避免新帧时间戳晚于 now_ms。
-        std::optional<uint32_t> latest_rx_ms;
-        for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH; ++i)
+        const auto rx = board::pollRemote();
+        if (rx.interrupted)
         {
-            if (!board::remoteUart().receive(data, 0))
-                break;
-            if (board::remote().parse(data.data, data.length))
-                latest_rx_ms = data.received_at_ms;
+            // 仅在曾收到有效遥控帧的情况下锁存断流，避免未插遥控时的悬空引脚毛刺永久锁死无遥控自动模式。
+            if (remote_seen)
+            {
+                remote_interrupted = true;
+            }
+            remote_cmd = {};
+            remote_seen = false;
+            remote_estop = true;
+            remote_rx_mailbox.publish(TaskHeartbeat{});
         }
-        if (latest_rx_ms.has_value())
+        else if (rx.received_at_ms)
         {
             const auto& rc = board::remote().getNormalizedRC();
+            remote_interrupted = false;
             remote_seen = true;
             remote_estop = (rc.s2 != DR16Receiver::SW_MID);
-            remote_cmd = chassis_remote::makeCommand(rc, latest_rx_ms.value());
+            remote_cmd = chassis_remote::makeCommand(rc, *rx.received_at_ms);
             remote_rx_mailbox.publish(TaskHeartbeat{
-                .last_ms = latest_rx_ms.value(),
+                .last_ms = *rx.received_at_ms,
                 .seen = true
             });
         }
@@ -173,7 +189,9 @@ extern "C" void Comm_Service_Task(void* argument)
             .remote_handover_auto = false,
             .auto_cmd = auto_cmd,
             .auto_fresh = auto_fresh,
-            .allow_auto_without_remote = chassis_config::arbiter::ALLOW_AUTO_WITHOUT_REMOTE
+            .allow_auto_without_remote =
+                auto_without_remote_allowed.load(std::memory_order_acquire) &&
+                !remote_interrupted
         });
 
         chassis_mailbox.publish(arbitrated);

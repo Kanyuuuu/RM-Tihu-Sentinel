@@ -141,7 +141,8 @@ auto Vofa::registerCommand(const char* name) -> CommandId
 
 std::size_t Vofa::feed(
     const uint8_t* data,
-    std::size_t length)
+    std::size_t length,
+    uint32_t received_at_ms)
 {
     if (data == nullptr)
         return 0;
@@ -180,10 +181,12 @@ std::size_t Vofa::feed(
             {
                 // 超长或包含非法字节：
                 // 丢弃到下一次换行，避免把后半段当成新命令。
-                discard_line_ = true;
+                discardUntilNewline();
             }
             else
             {
+                if (line_length_ == 0)
+                    line_started_ms_ = received_at_ms;
                 line_[line_length_++] = c;
             }
         }
@@ -192,7 +195,14 @@ std::size_t Vofa::feed(
     return accepted;
 }
 
-bool Vofa::takeCommand(CommandId id, float& value)
+void Vofa::discardUntilNewline()
+{
+    line_length_ = 0;
+    discard_line_ = true;
+    rx_interrupted_.store(true);
+}
+
+bool Vofa::takeCommand(CommandId id, float& value, uint32_t* received_at_ms)
 {
     if (id >= command_count_)
         return false;
@@ -205,15 +215,17 @@ bool Vofa::takeCommand(CommandId id, float& value)
     if (available)
     {
         value = command.value;
+        if (received_at_ms != nullptr)
+            *received_at_ms = command.received_at_ms;
         command.pending = false;
     }
 
     return available;
 }
 
-bool Vofa::takeCommand(const char* name, float& value)
+bool Vofa::takeCommand(const char* name, float& value, uint32_t* received_at_ms)
 {
-    return takeCommand(findCommand(name), value);
+    return takeCommand(findCommand(name), value, received_at_ms);
 }
 
 auto Vofa::findCommand(const char* name) const -> CommandId
@@ -255,6 +267,7 @@ bool Vofa::parseCommand()
     {
         platform::CriticalGuard guard;
         commands_[id].value = value;
+        commands_[id].received_at_ms = line_started_ms_;
         commands_[id].pending = true;
     }
 

@@ -40,6 +40,9 @@ public:
     // 立即尝试提交标准数据帧（内部加任务级临界区保护）；参数无效、恢复中或邮箱满时返回 false。
     bool sendFrame(const CanFrame& frame) override;
 
+    // 非阻塞请求撤销同 ID 的过期周期帧，再尝试提交本拍给定。
+    CanTxResult sendLatestFrame(const CanFrame& frame) override;
+
     // 显式引入基类便捷重载 subscribe(std_id, CanMailbox&)。
     using ICanBus::subscribe;
 
@@ -70,8 +73,13 @@ private:
 
     // 返回匹配 std_id 的路由下标；未找到返回 route_count_。
     std::size_t findRouteIndex(uint32_t std_id) const;
+    CanTxResult submitFrame(const CanFrame& frame, bool latest_only);
 
     CAN_HandleTypeDef* hcan_;
+
+    // 记录各硬件邮箱最近一次提交的周期帧 ID。普通帧复用邮箱时清除标签。
+    static constexpr uint32_t UNTRACKED = MAX_STD_ID + 1U;
+    uint32_t latest_tx_ids_[3]{UNTRACKED, UNTRACKED, UNTRACKED};
 
     // ID 数组与目标数组分离存放，提升中断查表时的缓存局部性。
     uint32_t route_ids_[MAX_RX_ROUTES]{};

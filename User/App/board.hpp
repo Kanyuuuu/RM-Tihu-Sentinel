@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "User/BSP/bsp_can.hpp"
 #include "User/BSP/bsp_uart.hpp"
 #include "User/Device/DR16.hpp"
@@ -18,6 +20,15 @@ BspUart& vofaUart();    // USART6 (VOFA+)
 BMI088& imuSensor();
 DR16Receiver& remote();
 Vofa& vofa();
+
+struct RemoteUpdate
+{
+    std::optional<uint32_t> received_at_ms{};
+    bool interrupted = false;
+};
+
+// 由当前固件唯一的遥控消费任务调用。断流须撤销旧许可，无新帧时由调用方保留原接收时刻。
+[[nodiscard]] RemoteUpdate pollRemote();
 
 // 统一启动所有 App 共用的基础外设（DWT、TIM2、CAN1/2、VOFA 串口绑定与回调订阅）。
 [[nodiscard]] bool initBasePeripherals();

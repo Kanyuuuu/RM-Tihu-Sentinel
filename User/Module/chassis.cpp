@@ -123,13 +123,19 @@ void Chassis::updateStatus(const ChassisCommand& command, bool command_fresh,
     next.output = output;
     next.drive_submit_failures = drive_submit_failures_;
     next.steering_submit_failures = steering_submit_failures_;
+    next.drive_tx = output_guard_.drive();
+    next.steering_tx = output_guard_.steering();
+    next.tx_fault = output_guard_.fault();
+    next.tx_fault_count = output_guard_.faultCount();
 
     next.all_motors_online = true;
-    next.over_temperature = over_temp_latched_;
+    next.over_temperature = thermal_guard_.overTemperature();
     for (uint32_t i = 0; i < 4; ++i)
     {
         next.steering_online[i] = modules_[i].isSteeringOnline(now_ms);
         next.drive_online[i] = modules_[i].isDriveOnline(now_ms);
+        next.steering_feedback_invalid[i] = modules_[i].steeringFeedbackInvalid();
+        next.drive_feedback_invalid[i] = modules_[i].driveFeedbackInvalid();
         next.steering_temp_c[i] = modules_[i].steering().feedback().temperature;
         next.drive_temp_c[i] = modules_[i].drive().feedback().temperature;
         if (!next.steering_online[i] || !next.drive_online[i])
@@ -156,6 +162,7 @@ void Chassis::clearMotionStates()
     spin_phase_rad_ = 0.0f;
     heading_locked_ = false;
     x_lock_engaged_ = false;
+    low_speed_cycles_ = 0;
     last_power_result_ = {};
     follow_yaw_pid_.reset();
     heading_hold_pid_.reset();
@@ -260,6 +267,7 @@ void Chassis::handleModeTransition(
     if (mode_ != ChassisMode::XLock)
     {
         x_lock_engaged_ = false;
+        low_speed_cycles_ = 0;
     }
     if (mode_ != ChassisMode::Independent)
     {
@@ -462,7 +470,7 @@ void Chassis::updateIndependentVelocity(const ChassisCycleInput& input, float dt
     control_velocity_ = {linear.x, linear.y, wz};
 }
 
-bool Chassis::updateXLockState(float dt_s)
+bool Chassis::updateXLockState(const ChassisCycleInput& input, float dt_s)
 {
     if (!x_lock_engaged_)
     {
@@ -480,9 +488,20 @@ bool Chassis::updateXLockState(float dt_s)
         );
         control_velocity_ = {linear.x, linear.y, wz};
 
-        if (std::hypot(control_velocity_.vx, control_velocity_.vy) <=
-                chassis_config::x_lock::ENTER_LINEAR_MPS &&
-            std::fabs(control_velocity_.wz) <= chassis_config::x_lock::ENTER_YAW_RAD_S)
+        // NoForce 滑行时指令为零，必须额外确认轮速正解。均值检查避免相反轮速互相抵消。
+        using namespace chassis_config::x_lock;
+        const auto slow = [](const ChassisVelocity& v) {
+            return std::hypot(v.vx, v.vy) <= ENTER_LINEAR_MPS &&
+                   std::fabs(v.wz) <= ENTER_YAW_RAD_S;
+        };
+        const auto& measured = input.wheel_estimate;
+        const bool settled = slow(control_velocity_) && measured && slow(measured->velocity) &&
+            measured->mean_wheel_speed_mps >= 0.0f &&
+            measured->mean_wheel_speed_mps <= ENTER_LINEAR_MPS &&
+            measured->kinematic_residual_mps >= 0.0f &&
+            measured->kinematic_residual_mps <= ENTER_LINEAR_MPS;
+        low_speed_cycles_ = settled ? low_speed_cycles_ + 1U : 0U;
+        if (low_speed_cycles_ >= XLOCK_CONFIRM_CYCLES)
         {
             control_velocity_ = {};
             x_lock_engaged_ = true;
@@ -507,46 +526,17 @@ Chassis::Currents Chassis::runControlCycle(const ChassisCycleInput& input)
     const auto previous_mode = mode_;
     mode_ = resolveMode(input);
 
-    bool all_motors_online = true;
-    bool any_over_temp = false;
-    bool all_below_recover_temp = true;
-    for (const auto& module : modules_)
-    {
-        if (!module.isOnline(now_ms))
-        {
-            all_motors_online = false;
-        }
-        const uint8_t max_temp = std::max(
-            module.steering().feedback().temperature,
-            module.drive().feedback().temperature
-        );
-        if (max_temp >= chassis_config::safety::MOTOR_OVER_TEMP_C)
-        {
-            any_over_temp = true;
-        }
-        if (max_temp > chassis_config::safety::MOTOR_TEMP_RECOVER_C)
-        {
-            all_below_recover_temp = false;
-        }
-    }
-
-    if (any_over_temp)
-    {
-        over_temp_latched_ = true;
-    }
-    else if (all_motors_online && all_below_recover_temp)
-    {
-        over_temp_latched_ = false;
-    }
+    const bool motors_ready = thermal_guard_.updateWheels(modules_, now_ms);
+    const bool permit_motion = motors_ready && !output_guard_.fault();
 
     // 故障后等到操作者发出普通驾驶或失能请求，才允许再次自转。
     if (command_fresh && command.mode != ChassisMode::Spin)
         spin_blocked_ = false;
-    if ((!command_fresh || !all_motors_online || over_temp_latched_) &&
+    if ((!command_fresh || !permit_motion) &&
         (previous_mode == ChassisMode::Spin || mode_ == ChassisMode::Spin))
         spin_blocked_ = true;
 
-    if (!all_motors_online || over_temp_latched_)
+    if (!permit_motion)
     {
         mode_ = ChassisMode::NoForce;
     }
@@ -584,7 +574,7 @@ Chassis::Currents Chassis::runControlCycle(const ChassisCycleInput& input)
         updateFollowGimbalVelocity(input, dt_s);
         break;
     case ChassisMode::XLock:
-        x_lock_active = updateXLockState(dt_s);
+        x_lock_active = updateXLockState(input, dt_s);
         break;
     default:
         updateIndependentVelocity(input, dt_s);
@@ -622,14 +612,13 @@ Chassis::Currents Chassis::runControlCycle(const ChassisCycleInput& input)
     return currents;
 }
 
-ChassisOutputResult Chassis::sendOutput(const Currents& currents)
+ChassisOutputResult Chassis::sendOutput(const Currents& currents, uint32_t now_ms)
 {
     // 沿用当前配置：四个驱动电机同组，四个转向电机同组。
     auto drive_frame = modules_[0].drive().newFrame();
     auto steering_frame = modules_[0].steering().newFrame();
 
-    ChassisOutputResult output{};
-    output.frames_packed = true;
+    bool packed = true;
 
     for (uint32_t i = 0; i < currents.size(); ++i)
     {
@@ -641,12 +630,18 @@ ChassisOutputResult Chassis::sendOutput(const Currents& currents)
         const bool steering_packed =
             module.steering().writeCurrentTo(steering_frame, currents[i].steer);
 
-        output.frames_packed = output.frames_packed && drive_packed && steering_packed;
+        packed = packed && drive_packed && steering_packed;
     }
 
-    // 两次发送分别执行，不能用短路表达式跳过第二次。
-    output.drive_submitted = drive_bus_.sendFrame(drive_frame);
-    output.steering_submitted = steering_bus_.sendFrame(steering_frame);
+    const auto output = output_guard_.submit(
+        drive_bus_, steering_bus_, drive_frame, steering_frame, now_ms, packed);
+    if (output_guard_.fault() && mode_ != ChassisMode::NoForce)
+    {
+        if (mode_ == ChassisMode::Spin)
+            spin_blocked_ = true;
+        mode_ = ChassisMode::NoForce;
+        resetControl();
+    }
 
     if (!output.drive_submitted)
         ++drive_submit_failures_;
