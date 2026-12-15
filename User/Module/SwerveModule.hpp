@@ -82,6 +82,9 @@ public:
     // 在线表示收到过有效反馈，且最后一帧尚未超时。
     bool isSteeringOnline(uint32_t now_ms) const;
     bool isDriveOnline(uint32_t now_ms) const;
+    // 用于区分最近一帧数据非法与单纯超时、尚未收到帧。
+    bool steeringFeedbackInvalid() const { return steering_feedback_invalid_; }
+    bool driveFeedbackInvalid() const { return drive_feedback_invalid_; }
     uint32_t driveLastFeedbackMs() const { return drive_last_rx_; }
     bool isOnline(uint32_t now_ms) const;
     std::optional<WheelMotion> measuredMotion(uint32_t now_ms) const;
@@ -122,22 +125,21 @@ private:
     CanMailbox drive_rx_{};
     bool mailboxes_bound_ = false;
 
-    // 拥有的控制器：驱动速度环、转向速度环、转向角度环。
-    PID drive_speed_pid_{chassis_config::control::DRIVE_SPEED};
-    PID steering_speed_pid_{chassis_config::control::STEERING_SPEED};
-
-    // 角度外环输出单位为 rad/s，初始限幅 ±1 rad/s。
-    // 参数尚待实测。
-    PID steering_angle_pid_{chassis_config::control::STEERING_ANGLE};
+    // 拥有的控制器：驱动速度环、转向速度环、转向角度环（由各轮 SwerveModuleConfig 独立初始化）。
+    PID drive_speed_pid_;
+    PID steering_speed_pid_;
+    PID steering_angle_pid_;
 
     // 反馈状态：控制使用的舵向，以及电机反馈接收情况。
     // 最近有效舵向帧换算的角度；还没有可用角度时为 NaN。时效另查 isSteeringOnline()。
     float current_angle_rad_ = std::numeric_limits<float>::quiet_NaN();
 
     bool steering_received_ = false;
+    bool steering_feedback_invalid_ = false;
     uint32_t steering_last_rx_ = 0;
 
     bool drive_received_ = false;
+    bool drive_feedback_invalid_ = false;
     uint32_t drive_last_rx_ = 0;
 
     // 停车保持上次目标舵角；失能或舵向反馈无效时清空。

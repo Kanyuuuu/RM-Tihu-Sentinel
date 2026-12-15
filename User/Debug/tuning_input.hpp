@@ -1,9 +1,37 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 namespace tuning_input
 {
+// 调参任务须观察到失能拍，即使新帧恰在前一帧超时的那一拍到达。
+class RemoteLink
+{
+public:
+    bool update(std::optional<uint32_t> received_ms, bool interrupted,
+                uint32_t now_ms, uint32_t timeout_ms)
+    {
+        if (interrupted || (online_ && received_ms && *received_ms - last_ms_ >= timeout_ms))
+        {
+            online_ = false;
+            return false;
+        }
+        if (received_ms)
+        {
+            last_ms_ = *received_ms;
+            online_ = true;
+        }
+        if (now_ms - last_ms_ >= timeout_ms)
+            online_ = false;
+        return online_;
+    }
+
+private:
+    bool online_ = false;
+    uint32_t last_ms_ = 0;
+};
+
 enum class Source { Vofa, Remote };
 
 struct Input

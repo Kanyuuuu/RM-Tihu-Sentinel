@@ -90,6 +90,7 @@ extern "C" void Safety_Monitor_Task(void* argument)
     constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(chassis_config::safety::MONITOR_PERIOD_MS);
     static_assert(PERIOD_TICKS > 0);
     uint32_t wake_tick = osKernelGetTickCount();
+    uint32_t last_tx_fault_count = 0;
 
     for (;;)
     {
@@ -116,6 +117,13 @@ extern "C" void Safety_Monitor_Task(void* argument)
         snapshot.chassis_active =
             has_chassis_status && (chassis_status.mode != ChassisMode::NoForce);
         snapshot.can_bus_off = board::can1().isBusOff() || board::can2().isBusOff();
+        // 短故障可能在两次 20 ms 巡检之间恢复，用累计次数保留触发事件。
+        if (has_chassis_status)
+        {
+            snapshot.can_tx_fault = chassis_status.tx_fault ||
+                                    chassis_status.tx_fault_count != last_tx_fault_count;
+            last_tx_fault_count = chassis_status.tx_fault_count;
+        }
         snapshot.imu_health = readImuHealth();
         snapshot.remote_online = isRemoteOnline(now_ms);
 

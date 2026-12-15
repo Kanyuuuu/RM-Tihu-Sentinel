@@ -4,11 +4,11 @@
 #include "main.h"
 #include "User/Config/dm4310_debug_config.hpp"
 #include "User/Debug/motor_tuning_sample.hpp"
+#include "User/Debug/tuning_input.hpp"
 #include "User/Platform/time.hpp"
 
 #include <cstdint>
 #include <numbers>
-#include <optional>
 
 struct Dm4310Watch
 {
@@ -41,16 +41,10 @@ constexpr auto names = tuning_input::DRIVE_SPEED;
 
 void readRemote()
 {
-    static std::optional<uint32_t> last_rx_ms;
-    BspUart::RxData data{};
-    for (uint16_t i = 0; i < BspUart::QUEUE_LENGTH && board::remoteUart().receive(data); ++i)
-    {
-        if (board::remote().parse(data.data, data.length))
-            last_rx_ms = data.received_at_ms;
-    }
-    if (last_rx_ms && platform::nowMs() - *last_rx_ms >= REMOTE_TIMEOUT_MS)
-        last_rx_ms.reset();
-    dm4310_watch.remote_online = last_rx_ms.has_value();
+    static tuning_input::RemoteLink link;
+    const auto rx = board::pollRemote();
+    dm4310_watch.remote_online = link.update(
+        rx.received_at_ms, rx.interrupted, platform::nowMs(), REMOTE_TIMEOUT_MS);
 }
 
 void updateGains()

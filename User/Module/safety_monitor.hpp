@@ -61,6 +61,7 @@ struct SystemHealthSnapshot
     bool chassis_active = false;
 
     bool can_bus_off = false;
+    bool can_tx_fault = false;
     ImuHealth imu_health = ImuHealth::Calibrating;
     bool remote_online = false;
 };

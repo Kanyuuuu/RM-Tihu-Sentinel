@@ -2,6 +2,9 @@
 #include "can.h"
 #include "User/Platform/sync.hpp"
 
+#include <bit>
+#include <iterator>
+
 namespace
 {
 // 构造时只保存句柄，不操作硬件。
@@ -52,8 +55,18 @@ BspCan::BspCan(CAN_HandleTypeDef* hcan) : hcan_(hcan)
 
 bool BspCan::sendFrame(const CanFrame& frame)
 {
+    return submitFrame(frame, false).submitted;
+}
+
+CanTxResult BspCan::sendLatestFrame(const CanFrame& frame)
+{
+    return submitFrame(frame, true);
+}
+
+CanTxResult BspCan::submitFrame(const CanFrame& frame, bool latest_only)
+{
     const bool args_valid =
-        hcan_ != nullptr && !frame.is_extended &&
+        hcan_ != nullptr && hcan_->Instance != nullptr && !frame.is_extended &&
         isValidStdId(frame.id) && frame.dlc <= 8;
 
     CAN_TxHeaderTypeDef tx_header{};
@@ -66,35 +79,55 @@ bool BspCan::sendFrame(const CanFrame& frame)
         tx_header.TransmitGlobalTime = DISABLE;
     }
 
-    uint32_t tx_mailbox = 0;
+    CanTxResult result{};
     platform::CriticalGuard guard;
 
     if (!args_valid || recovering_.load(std::memory_order_acquire))
     {
         ++tx_errors_;
-        return false;
+        return result;
     }
 
-    // 检查硬件发送邮箱是否已满。
+    if (latest_only)
+    {
+        // 旧帧可能已完成。检查挂起状态、请求撤销和复用邮箱在同一任务临界区内执行。
+        uint32_t pending = 0U;
+        for (std::size_t i = 0; i < std::size(latest_tx_ids_); ++i)
+        {
+            const uint32_t mailbox = 1U << i;
+            if (latest_tx_ids_[i] == frame.id && HAL_CAN_IsTxMessagePending(hcan_, mailbox))
+            {
+                pending |= mailbox;
+            }
+        }
+        if (pending != 0U)
+        {
+            result.replaced_pending = true;
+            if (HAL_CAN_AbortTxRequest(hcan_, pending) != HAL_OK)
+            {
+                ++tx_errors_;
+                return result;
+            }
+        }
+    }
+
+    // 撤销由硬件异步执行，若仍无空邮箱则交给下一拍重试。
     if (HAL_CAN_GetTxMailboxesFreeLevel(hcan_) == 0U)
     {
         ++tx_mailbox_full_;
-        return false;
+        return result;
     }
 
-    // 强行转换 const，因为 HAL 的 C 语言底层没有写好 const。
-    const bool ok = HAL_CAN_AddTxMessage(
-        hcan_,
-        &tx_header,
-        const_cast<uint8_t*>(frame.data),
-        &tx_mailbox
-    ) == HAL_OK;
-
-    if (!ok)
+    uint32_t tx_mailbox = 0U;
+    if (HAL_CAN_AddTxMessage(hcan_, &tx_header, frame.data, &tx_mailbox) != HAL_OK)
     {
         ++tx_errors_;
+        return result;
     }
-    return ok;
+    // HAL 成功时返回 CAN_TX_MAILBOX0/1/2 中的单个位掩码。
+    latest_tx_ids_[std::countr_zero(tx_mailbox)] = latest_only ? frame.id : UNTRACKED;
+    result.submitted = true;
+    return result;
 }
 
 std::size_t BspCan::findRouteIndex(uint32_t std_id) const
@@ -174,6 +207,10 @@ bool BspCan::recoverIfBusOff()
     if (started)
     {
         platform::IrqGuard guard;
+        for (auto& id : latest_tx_ids_)
+        {
+            id = UNTRACKED;
+        }
         ++bus_off_recoveries_;
     }
 

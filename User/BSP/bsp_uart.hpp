@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 #include "stm32f4xx_hal.h"
@@ -58,7 +59,10 @@ public:
     // wait_ticks 为 0 时不等待。
     bool receive(RxData& data, TickType_t wait_ticks = 0);
 
-    // 由接收回调调用；length 为 0 时只恢复接收。
+    // 单消费任务在提交本批数据前检查。若发生断流，丢弃队列积压，调用方须同时丢弃本批。
+    [[nodiscard]] bool discardIfRxInterrupted();
+
+    // 由接收回调调用；length 为 0 时标记断流并恢复接收，不入队。
     void onReceiveFromISR(uint16_t length);
     // 仅供 HAL/BSP 中断处理调用，上层通过 subscribe 注册。
     void dispatchFromISR(Event event, uint32_t error_code = 0);
@@ -83,6 +87,8 @@ private:
     QueueHandle_t rx_queue_ = nullptr;
     StaticQueue_t queue_control_{};
     uint8_t queue_storage_[QUEUE_LENGTH * sizeof(RxData)]{};
+    static_assert(std::atomic<bool>::is_always_lock_free);
+    std::atomic<bool> rx_interrupted_{false};
 
     struct Subscriber
     {

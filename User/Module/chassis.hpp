@@ -9,6 +9,7 @@
 #include "User/Module/chassis_command.hpp"
 #include "User/Module/gimbal_yaw_sample.hpp"
 #include "User/Module/heading_sample.hpp"
+#include "User/Module/motor_safety.hpp"
 #include "User/Platform/delta_timer.hpp"
 
 // 单拍底盘控制的全部外部只读输入：将控制意图与外部传感/电源反馈解耦。
@@ -21,14 +22,8 @@ struct ChassisCycleInput
     HeadingSample heading{};
     GimbalYawSample gimbal_yaw{};
     power_limiter::PowerInput power{};
-};
-
-// 本次输出的打包结果，以及两张 CAN 帧各自的提交结果。
-struct ChassisOutputResult
-{
-    bool frames_packed = false;
-    bool drive_submitted = false;
-    bool steering_submitted = false;
+    // 复用本拍里程计输入，缺失时禁止新进入 X 形锁轮。
+    std::optional<BodyVelocityEstimate> wheel_estimate{};
 };
 
 // 底盘对外提供的状态快照。
@@ -52,15 +47,21 @@ struct ChassisStatus
 
     // 本拍的打包及本机 CAN 邮箱提交结果。
     ChassisOutputResult output{};
-    // 从底盘对象初始化起，分别累计 sendFrame() 返回 false 的次数。
+    // 从底盘对象初始化起，分别累计本机提交失败次数。旧帧积压单独参与连续异常判定。
     uint32_t drive_submit_failures = 0;
     uint32_t steering_submit_failures = 0;
+    MotorTxStatus drive_tx{};
+    MotorTxStatus steering_tx{};
+    bool tx_fault = false;
+    uint32_t tx_fault_count = 0;
 
     // 模块顺序：左前、右前、右后、左后。
     bool all_motors_online = false;
     bool over_temperature = false;
     bool steering_online[4]{};
     bool drive_online[4]{};
+    bool steering_feedback_invalid[4]{};
+    bool drive_feedback_invalid[4]{};
     uint8_t steering_temp_c[4]{};
     uint8_t drive_temp_c[4]{};
 
@@ -96,7 +97,7 @@ public:
     Currents runControlCycle(const ChassisCycleInput& input);
 
     // 将传入的四组给定打包并提交到 CAN。
-    ChassisOutputResult sendOutput(const Currents& currents);
+    ChassisOutputResult sendOutput(const Currents& currents, uint32_t now_ms);
 
     // 汇总本周期状态，不发送控制或调试数据。
     void updateStatus(const ChassisCommand& command, bool command_fresh,
@@ -125,7 +126,7 @@ private:
     void updateSpinVelocity(const ChassisCycleInput& input, float dt_s);
     void updateFollowGimbalVelocity(const ChassisCycleInput& input, float dt_s);
     void updateIndependentVelocity(const ChassisCycleInput& input, float dt_s);
-    bool updateXLockState(float dt_s);
+    bool updateXLockState(const ChassisCycleInput& input, float dt_s);
 
     // 外部依赖：由装配层/任务通过构造函数注入。
     ICanBus& steering_bus_;
@@ -141,9 +142,11 @@ private:
     float spin_phase_rad_{};
     float locked_yaw_rad_{};
     bool spin_blocked_{};
-    bool over_temp_latched_{};
+    MotorThermalGuard thermal_guard_{};
+    MotorOutputGuard output_guard_{};
     bool heading_locked_{};
     bool x_lock_engaged_{};
+    uint32_t low_speed_cycles_ = 0;
     ChassisMode mode_ = ChassisMode::NoForce;
     ChassisVelocity control_velocity_{};
     PID follow_yaw_pid_{chassis_config::follow::YAW_PID};
