@@ -40,9 +40,10 @@ public:
         uint16_t ch3; // 左摇杆上下
         uint8_t  s1;  // 左侧拨杆
         uint8_t  s2;  // 右侧拨杆
+        uint16_t ch4; // 左上角滚轮（DBUS 字节 16~17，范围 364~1684，中位 1024）
     };
 
-    // 摇杆范围为 [-1, 1]，中位为 0，正负方向沿用协议原值。
+    // 摇杆与滚轮范围为 [-1, 1]，中位为 0，正负方向沿用协议原值。
     struct NormalizedRC {
         float right_x;
         float right_y;
@@ -50,6 +51,7 @@ public:
         float left_y;
         SwitchState s1;
         SwitchState s2;
+        float wheel;  // 左上角滚轮归一化值 [-1, 1]，对应 ch4 - 1024
     };
 
     struct Mouse {

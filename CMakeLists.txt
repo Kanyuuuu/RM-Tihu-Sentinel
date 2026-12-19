@@ -79,6 +79,7 @@ add_library(robot_core OBJECT
 
     User/Device/DM4310.cpp
     User/Device/GM6020.cpp
+    User/Device/M2006.cpp
     User/Device/M3508.cpp
     User/Device/DR16.cpp
     User/Device/bmi088.cpp
@@ -222,6 +223,12 @@ add_firmware_target(dm4310-debug
         User/Debug/tuning_input.cpp
 )
 
+# 按需构建目标：发射机构机械单独测试（CAN1 ID1/2 无减速箱 M3508 摩擦轮 + ID3 M2006 拨弹盘）
+add_firmware_target(shooter-test
+    SOURCES
+        User/App/shooter_test_app.cpp
+)
+
 # 一键回归验证全部固件目标
 add_custom_target(all-firmware
     DEPENDS
@@ -234,4 +241,5 @@ add_custom_target(all-firmware
         swerve-steer-speed
         swerve-steer-angle
         dm4310-debug
+        shooter-test
 )
