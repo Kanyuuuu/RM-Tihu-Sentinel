@@ -39,7 +39,8 @@ DR16Receiver::DR16Receiver()
           CH_VALUE_OFFSET,
           CH_VALUE_OFFSET,
           SW_UNKNOWN,
-          SW_UNKNOWN
+          SW_UNKNOWN,
+          CH_VALUE_OFFSET
       },
       normalized_rc_data{},
       mouse_data{},
@@ -99,6 +100,14 @@ bool DR16Receiver::parse(const uint8_t* data, uint16_t length)
 
     next_key.v = readUint16LE(data + 14);
 
+    // DBUS 最后两字节为 DT7 左上角滚轮 ch4；兼容旧版全 0 保留帧，非零时校验合法范围。
+    const uint16_t raw_ch4 = readUint16LE(data + 16);
+    if (raw_ch4 != 0U && !channelValid(raw_ch4))
+    {
+        return false;
+    }
+    next_rc.ch4 = (raw_ch4 == 0U) ? CH_VALUE_OFFSET : raw_ch4;
+
     // 全部检查通过，提交这一帧。
     rc_data = next_rc;
     normalized_rc_data = {
@@ -107,7 +116,8 @@ bool DR16Receiver::parse(const uint8_t* data, uint16_t length)
         normalizeChannel(next_rc.ch2),
         normalizeChannel(next_rc.ch3),
         static_cast<SwitchState>(next_rc.s1),
-        static_cast<SwitchState>(next_rc.s2)
+        static_cast<SwitchState>(next_rc.s2),
+        normalizeChannel(next_rc.ch4)
     };
     mouse_data = next_mouse;
     key_data = next_key;
