@@ -78,6 +78,7 @@ add_library(robot_core OBJECT
     User/BSP/bsp_i2c.cpp
 
     User/Device/DM4310.cpp
+    User/Device/DrEmpower.cpp
     User/Device/GM6020.cpp
     User/Device/M2006.cpp
     User/Device/M3508.cpp
@@ -229,6 +230,12 @@ add_firmware_target(shooter-test
         User/App/shooter_test_app.cpp
 )
 
+# 按需构建目标：云台三轴独立测试（Pitch 大然 PD-01-45D + Yaw GM6020 + Roll 达妙 DM4310 折叠）
+add_firmware_target(gimbal-test
+    SOURCES
+        User/App/gimbal_test_app.cpp
+)
+
 # 一键回归验证全部固件目标
 add_custom_target(all-firmware
     DEPENDS
@@ -242,4 +249,5 @@ add_custom_target(all-firmware
         swerve-steer-angle
         dm4310-debug
         shooter-test
+        gimbal-test
 )

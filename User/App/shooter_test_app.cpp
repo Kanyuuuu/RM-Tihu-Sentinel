@@ -11,7 +11,7 @@
 #include "cmsis_os.h"
 #include "main.h"
 
-#include "User/Config/chassis_config.hpp"
+#include "User/Config/shooter_config.hpp"
 #include "User/Control/pid.hpp"
 #include "User/Control/ramp.hpp"
 #include "User/Debug/tuning_input.hpp"
@@ -22,50 +22,10 @@
 
 namespace
 {
-// ============================================================================
-// 发射机构机械单独测试配置（按需直接修改此处常量并重编 shooter-test 目标）
-// ============================================================================
-namespace shooter_test_config
+BspCan& busFor(shooter_config::CanBus bus)
 {
-// 全部接入 CAN1，共用 0x200 单帧控制。
-inline constexpr uint8_t FRIC_LEFT_ID = 1U;   // 摩擦轮 1（无减速箱 M3508）
-inline constexpr uint8_t FRIC_RIGHT_ID = 2U;  // 摩擦轮 2（无减速箱 M3508）
-inline constexpr uint8_t FEEDER_ID = 3U;      // 拨弹盘（M2006 / C610）
-
-// 逻辑正方向：两只摩擦轮应对转把弹往外射；实测若装反，直接互换正负号即可。
-inline constexpr int8_t FRIC_LEFT_DIR = +1;
-inline constexpr int8_t FRIC_RIGHT_DIR = -1;
-inline constexpr int8_t FEEDER_DIR = +1;
-
-static_assert(FRIC_LEFT_DIR == 1 || FRIC_LEFT_DIR == -1);
-static_assert(FRIC_RIGHT_DIR == 1 || FRIC_RIGHT_DIR == -1);
-static_assert(FEEDER_DIR == 1 || FEEDER_DIR == -1);
-
-// 摩擦轮目标转速（无减速箱 M3508，单位即为输出轴 RPM）：
-// s1 中档：低速验向与动平衡；s1 上档：高速闭环测试。
-inline constexpr float FRIC_LOW_RPM = 2500.0f;
-inline constexpr float FRIC_HIGH_RPM = 5500.0f;
-inline constexpr float FRIC_RAMP_RPM_PER_S = 4000.0f;
-inline constexpr float FRIC_READY_RATIO = 0.80f;
-inline constexpr float FRIC_STOPPED_RPM = 100.0f;
-
-// 拨弹盘目标转子转速（M2006 原装减速比 36:1；9000 RPM ≈ 输出轴 250 RPM）。
-inline constexpr float FEEDER_MAX_ROTOR_RPM = 9000.0f;
-inline constexpr float FEEDER_REVERSE_MAX_ROTOR_RPM = 3600.0f;
-inline constexpr float WHEEL_DEADZONE = 0.06f;
-
-// 速度环初始 PID（裸 3508 惯量小取柔和 PI；2006 限流 6000/10000 保护机械防烧）。
-inline constexpr PidDefaults FRIC_SPEED_PID{12.0f, 0.8f, 0.0f, 12000.0f};
-inline constexpr PidDefaults FEEDER_SPEED_PID{10.0f, 0.5f, 0.0f, 6000.0f};
-
-// M2006 无温度传感器，依靠大电流 + 低转速超时触发堵转保护（正转堵转先短时反转退弹再锁停）。
-inline constexpr int16_t JAM_CURRENT_RAW = 5000;
-inline constexpr int16_t JAM_LOW_SPEED_RPM = 150;
-inline constexpr float JAM_ACTIVE_CMD_RPM = 300.0f;
-inline constexpr uint32_t JAM_CONFIRM_MS = 300U;
-inline constexpr float UNJAM_REVERSE_RPM = -1500.0f;
-inline constexpr uint32_t UNJAM_DURATION_MS = 200U;
-}  // namespace shooter_test_config
+    return bus == shooter_config::CanBus::Can1 ? board::can1() : board::can2();
+}
 
 enum class ShooterState : uint8_t
 {
@@ -116,7 +76,7 @@ struct MotorChannel
     bool isOnline(uint32_t now_ms) const
     {
         return received && !invalid &&
-               (now_ms - last_rx_ms < chassis_config::timing::MOTOR_FEEDBACK_TIMEOUT_MS);
+               (now_ms - last_rx_ms < shooter_config::timing::FEEDBACK_TIMEOUT_MS);
     }
 };
 
@@ -125,11 +85,11 @@ class SingleThermalGuard
 public:
     bool update(bool online, uint8_t temp_c)
     {
-        if (online && temp_c >= chassis_config::safety::MOTOR_OVER_TEMP_C)
+        if (online && temp_c >= shooter_config::safety::MOTOR_OVER_TEMP_C)
         {
             latched_ = true;
         }
-        else if (online && temp_c <= chassis_config::safety::MOTOR_TEMP_RECOVER_C)
+        else if (online && temp_c <= shooter_config::safety::MOTOR_TEMP_RECOVER_C)
         {
             latched_ = false;
         }
@@ -149,7 +109,7 @@ public:
 
     bool submit(ICanBus& bus, CanFrame& frame, bool packed)
     {
-        using namespace chassis_config::safety;
+        using namespace shooter_config::safety;
         const bool probe = CAN_TX_FAILURE_LIMIT > 1U &&
                            consecutive_failures_ >= CAN_TX_FAILURE_LIMIT - 1U;
         const bool force_zero = !packed || fault_ || probe;
@@ -206,26 +166,14 @@ float applyDeadzone(float value, float deadzone)
     return value > 0.0f ? scaled : -scaled;
 }
 
-static_assert(
-    M3508{shooter_test_config::FRIC_LEFT_ID}.commandId() ==
-        M3508{shooter_test_config::FRIC_RIGHT_ID}.commandId() &&
-    M3508{shooter_test_config::FRIC_LEFT_ID}.commandId() ==
-        M2006{shooter_test_config::FEEDER_ID}.commandId(),
-    "All 3 shooter test motors must share the same CAN command frame");
-static_assert(
-    shooter_test_config::FRIC_LEFT_ID != shooter_test_config::FRIC_RIGHT_ID &&
-    shooter_test_config::FRIC_LEFT_ID != shooter_test_config::FEEDER_ID &&
-    shooter_test_config::FRIC_RIGHT_ID != shooter_test_config::FEEDER_ID,
-    "Shooter test motor IDs must be unique on CAN1");
+MotorChannel<M3508> fric_left{shooter_config::motors::FRIC_LEFT_ID};
+MotorChannel<M3508> fric_right{shooter_config::motors::FRIC_RIGHT_ID};
+MotorChannel<M2006> feeder{shooter_config::motors::FEEDER_ID};
 
-MotorChannel<M3508> fric_left{shooter_test_config::FRIC_LEFT_ID};
-MotorChannel<M3508> fric_right{shooter_test_config::FRIC_RIGHT_ID};
-MotorChannel<M2006> feeder{shooter_test_config::FEEDER_ID};
-
-PID fric_left_pid{shooter_test_config::FRIC_SPEED_PID};
-PID fric_right_pid{shooter_test_config::FRIC_SPEED_PID};
-PID feeder_pid{shooter_test_config::FEEDER_SPEED_PID};
-platform::DeltaTimer control_timer{chassis_config::timing::CONTROL_INTERVAL_TIMEOUT_MS};
+PID fric_left_pid{shooter_config::friction::SPEED_PID};
+PID fric_right_pid{shooter_config::friction::SPEED_PID};
+PID feeder_pid{shooter_config::feeder::SPEED_PID};
+platform::DeltaTimer control_timer{shooter_config::timing::CONTROL_INTERVAL_TIMEOUT_MS};
 
 void resetControllers()
 {
@@ -241,7 +189,7 @@ void publishTelemetry(float left_target_rpm,
                       bool feed_allowed,
                       ShooterState state)
 {
-    using namespace shooter_test_config;
+    using namespace shooter_config::motors;
     const float left_meas_rpm =
         static_cast<float>(fric_left.motor.feedback().speed_rpm) * FRIC_LEFT_DIR;
     const float right_meas_rpm =
@@ -298,12 +246,12 @@ void appSetup()
     board::setRgbLed(true, false, false);
 }
 
-extern "C" void Chassis_Control_Task(void* argument)
+extern "C" void Shooter_Control_Task(void* argument)
 {
     (void)argument;
 
-    auto& can1 = board::can1();
-    if (!fric_left.bind(can1) || !fric_right.bind(can1) || !feeder.bind(can1))
+    auto& can = busFor(shooter_config::motors::BUS);
+    if (!fric_left.bind(can) || !fric_right.bind(can) || !feeder.bind(can))
     {
         Error_Handler();
         return;
@@ -312,7 +260,7 @@ extern "C" void Chassis_Control_Task(void* argument)
     const bool rx_started = board::remoteUart().startReceive();
     configASSERT(rx_started);
 
-    constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(chassis_config::timing::CONTROL_PERIOD_MS);
+    constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(shooter_config::timing::CONTROL_PERIOD_MS);
     static_assert(PERIOD_TICKS > 0);
     uint32_t wake_tick = osKernelGetTickCount();
 
@@ -331,9 +279,9 @@ extern "C" void Chassis_Control_Task(void* argument)
 
     for (;;)
     {
-        using namespace shooter_test_config;
+        namespace cfg = shooter_config;
 
-        (void)can1.recoverIfBusOff();
+        (void)can.recoverIfBusOff();
         const auto rx = board::pollRemote();
 
         fric_left.updateFeedback();
@@ -342,7 +290,7 @@ extern "C" void Chassis_Control_Task(void* argument)
 
         const uint32_t now_ms = platform::nowMs();
         const bool remote_online = remote_link.update(
-            rx.received_at_ms, rx.interrupted, now_ms, chassis_config::timing::COMMAND_TIMEOUT_MS);
+            rx.received_at_ms, rx.interrupted, now_ms, cfg::timing::COMMAND_TIMEOUT_MS);
 
         const bool left_online = fric_left.isOnline(now_ms);
         const bool right_online = fric_right.isOnline(now_ms);
@@ -367,7 +315,7 @@ extern "C" void Chassis_Control_Task(void* argument)
 
         const bool enabled = healthy && stop_confirmed && rc.s2 == DR16Receiver::SW_MID;
         const float dt_s = enabled ? control_timer.step() : 0.0f;
-        const float wheel_norm = applyDeadzone(rc.wheel, WHEEL_DEADZONE);
+        const float wheel_norm = applyDeadzone(rc.wheel, cfg::feeder::WHEEL_DEADZONE);
 
         ShooterState state = ShooterState::EmergencyStop;
         float feeder_target_rpm = 0.0f;
@@ -394,25 +342,25 @@ extern "C" void Chassis_Control_Task(void* argument)
         else
         {
             const float left_meas_logical =
-                static_cast<float>(fric_left.motor.feedback().speed_rpm) * FRIC_LEFT_DIR;
+                static_cast<float>(fric_left.motor.feedback().speed_rpm) * cfg::motors::FRIC_LEFT_DIR;
             const float right_meas_logical =
-                static_cast<float>(fric_right.motor.feedback().speed_rpm) * FRIC_RIGHT_DIR;
+                static_cast<float>(fric_right.motor.feedback().speed_rpm) * cfg::motors::FRIC_RIGHT_DIR;
             const float feeder_meas_logical =
-                static_cast<float>(feeder.motor.feedback().speed_rpm) * FEEDER_DIR;
+                static_cast<float>(feeder.motor.feedback().speed_rpm) * cfg::motors::FEEDER_DIR;
 
             float fric_goal_rpm = 0.0f;
             if (rc.s1 == DR16Receiver::SW_MID)
             {
-                fric_goal_rpm = FRIC_LOW_RPM;
+                fric_goal_rpm = cfg::friction::LOW_RPM;
             }
             else if (rc.s1 == DR16Receiver::SW_UP)
             {
-                fric_goal_rpm = FRIC_HIGH_RPM;
+                fric_goal_rpm = cfg::friction::HIGH_RPM;
             }
 
             if (left_ready)
             {
-                left_cmd_rpm = ramp::step(left_cmd_rpm, fric_goal_rpm, FRIC_RAMP_RPM_PER_S, dt_s);
+                left_cmd_rpm = ramp::step(left_cmd_rpm, fric_goal_rpm, cfg::friction::RAMP_RPM_PER_S, dt_s);
             }
             else
             {
@@ -422,7 +370,7 @@ extern "C" void Chassis_Control_Task(void* argument)
 
             if (right_ready)
             {
-                right_cmd_rpm = ramp::step(right_cmd_rpm, fric_goal_rpm, FRIC_RAMP_RPM_PER_S, dt_s);
+                right_cmd_rpm = ramp::step(right_cmd_rpm, fric_goal_rpm, cfg::friction::RAMP_RPM_PER_S, dt_s);
             }
             else
             {
@@ -442,14 +390,14 @@ extern "C" void Chassis_Control_Task(void* argument)
 
                 if (left_ready)
                 {
-                    if (left_cmd_rpm <= 0.0f && std::fabs(left_meas_logical) < FRIC_STOPPED_RPM)
+                    if (left_cmd_rpm <= 0.0f && std::fabs(left_meas_logical) < cfg::friction::STOPPED_RPM)
                     {
                         fric_left_pid.reset();
                     }
                     else
                     {
                         const float left_out = fric_left_pid.update(
-                            left_cmd_rpm * FRIC_LEFT_DIR,
+                            left_cmd_rpm * cfg::motors::FRIC_LEFT_DIR,
                             static_cast<float>(fric_left.motor.feedback().speed_rpm),
                             dt_s);
                         left_cur = static_cast<int16_t>(std::clamp(left_out, -16384.0f, 16384.0f));
@@ -458,14 +406,14 @@ extern "C" void Chassis_Control_Task(void* argument)
 
                 if (right_ready)
                 {
-                    if (right_cmd_rpm <= 0.0f && std::fabs(right_meas_logical) < FRIC_STOPPED_RPM)
+                    if (right_cmd_rpm <= 0.0f && std::fabs(right_meas_logical) < cfg::friction::STOPPED_RPM)
                     {
                         fric_right_pid.reset();
                     }
                     else
                     {
                         const float right_out = fric_right_pid.update(
-                            right_cmd_rpm * FRIC_RIGHT_DIR,
+                            right_cmd_rpm * cfg::motors::FRIC_RIGHT_DIR,
                             static_cast<float>(fric_right.motor.feedback().speed_rpm),
                             dt_s);
                         right_cur = static_cast<int16_t>(std::clamp(right_out, -16384.0f, 16384.0f));
@@ -476,7 +424,7 @@ extern "C" void Chassis_Control_Task(void* argument)
             {
                 // 运行档：按实际接线独立闭环；两摩擦轮都在时须双轮达速 80% 才允许正拨，
                 // 两摩擦轮均未接时允许单测 2006 拨弹，仅接 1 只摩擦轮时禁止正拨防卡弹。
-                const float ready_rpm = fric_goal_rpm * FRIC_READY_RATIO;
+                const float ready_rpm = fric_goal_rpm * cfg::friction::READY_RATIO;
                 const bool both_fric_speed_ok =
                     left_ready && right_ready &&
                     (left_meas_logical >= ready_rpm) && (right_meas_logical >= ready_rpm);
@@ -486,7 +434,7 @@ extern "C" void Chassis_Control_Task(void* argument)
                 if (left_ready)
                 {
                     const float left_out = fric_left_pid.update(
-                        left_cmd_rpm * FRIC_LEFT_DIR,
+                        left_cmd_rpm * cfg::motors::FRIC_LEFT_DIR,
                         static_cast<float>(fric_left.motor.feedback().speed_rpm),
                         dt_s);
                     left_cur = static_cast<int16_t>(std::clamp(left_out, -16384.0f, 16384.0f));
@@ -495,7 +443,7 @@ extern "C" void Chassis_Control_Task(void* argument)
                 if (right_ready)
                 {
                     const float right_out = fric_right_pid.update(
-                        right_cmd_rpm * FRIC_RIGHT_DIR,
+                        right_cmd_rpm * cfg::motors::FRIC_RIGHT_DIR,
                         static_cast<float>(fric_right.motor.feedback().speed_rpm),
                         dt_s);
                     right_cur = static_cast<int16_t>(std::clamp(right_out, -16384.0f, 16384.0f));
@@ -520,9 +468,9 @@ extern "C" void Chassis_Control_Task(void* argument)
 
                     if (jam_state == JamState::UnjamReverse)
                     {
-                        feeder_target_rpm = UNJAM_REVERSE_RPM;
-                        unjam_elapsed_ms += chassis_config::timing::CONTROL_PERIOD_MS;
-                        if (unjam_elapsed_ms >= UNJAM_DURATION_MS)
+                        feeder_target_rpm = cfg::jam::UNJAM_REVERSE_RPM;
+                        unjam_elapsed_ms += cfg::timing::CONTROL_PERIOD_MS;
+                        if (unjam_elapsed_ms >= cfg::jam::UNJAM_DURATION_MS)
                         {
                             jam_state = JamState::Latched;
                             unjam_elapsed_ms = 0U;
@@ -537,11 +485,11 @@ extern "C" void Chassis_Control_Task(void* argument)
                     {
                         if (wheel_norm > 0.0f)
                         {
-                            feeder_target_rpm = feed_allowed ? (wheel_norm * FEEDER_MAX_ROTOR_RPM) : 0.0f;
+                            feeder_target_rpm = feed_allowed ? (wheel_norm * cfg::feeder::MAX_ROTOR_RPM) : 0.0f;
                         }
                         else if (wheel_norm < 0.0f)
                         {
-                            feeder_target_rpm = wheel_norm * FEEDER_REVERSE_MAX_ROTOR_RPM;
+                            feeder_target_rpm = wheel_norm * cfg::feeder::REVERSE_MAX_ROTOR_RPM;
                         }
 
                         // 堵转检测：大电流且转子转速极低持续超限时，触发退弹或锁停保护。
@@ -549,13 +497,13 @@ extern "C" void Chassis_Control_Task(void* argument)
                             std::abs(static_cast<int32_t>(feeder.motor.feedback().current_raw)),
                             std::abs(static_cast<int32_t>(last_feeder_cmd)));
                         const bool stalling =
-                            std::fabs(feeder_target_rpm) >= JAM_ACTIVE_CMD_RPM &&
-                            peak_current >= JAM_CURRENT_RAW &&
-                            std::fabs(feeder_meas_logical) < static_cast<float>(JAM_LOW_SPEED_RPM);
+                            std::fabs(feeder_target_rpm) >= cfg::jam::ACTIVE_CMD_RPM &&
+                            peak_current >= cfg::jam::CURRENT_RAW &&
+                            std::fabs(feeder_meas_logical) < static_cast<float>(cfg::jam::LOW_SPEED_RPM);
                         if (stalling)
                         {
-                            jam_elapsed_ms += chassis_config::timing::CONTROL_PERIOD_MS;
-                            if (jam_elapsed_ms >= JAM_CONFIRM_MS)
+                            jam_elapsed_ms += cfg::timing::CONTROL_PERIOD_MS;
+                            if (jam_elapsed_ms >= cfg::jam::CONFIRM_MS)
                             {
                                 jam_elapsed_ms = 0U;
                                 unjam_elapsed_ms = 0U;
@@ -563,7 +511,7 @@ extern "C" void Chassis_Control_Task(void* argument)
                                 if (feeder_target_rpm > 0.0f)
                                 {
                                     jam_state = JamState::UnjamReverse;
-                                    feeder_target_rpm = UNJAM_REVERSE_RPM;
+                                    feeder_target_rpm = cfg::jam::UNJAM_REVERSE_RPM;
                                 }
                                 else
                                 {
@@ -579,7 +527,7 @@ extern "C" void Chassis_Control_Task(void* argument)
                     }
 
                     const float feeder_out = feeder_pid.update(
-                        feeder_target_rpm * FEEDER_DIR,
+                        feeder_target_rpm * cfg::motors::FEEDER_DIR,
                         static_cast<float>(feeder.motor.feedback().speed_rpm),
                         dt_s);
                     feeder_cur = static_cast<int16_t>(std::clamp(
@@ -600,7 +548,7 @@ extern "C" void Chassis_Control_Task(void* argument)
         packed &= fric_right.motor.writeCurrentTo(cmd_frame, right_cur);
         packed &= feeder.motor.writeCurrentTo(cmd_frame, feeder_cur);
 
-        const bool output_active = tx_guard.submit(can1, cmd_frame, packed);
+        const bool output_active = tx_guard.submit(can, cmd_frame, packed);
         last_feeder_cmd = output_active ? feeder_cur : 0;
         if (!output_active)
         {
