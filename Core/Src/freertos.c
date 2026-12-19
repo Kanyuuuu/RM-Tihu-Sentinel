@@ -90,7 +90,7 @@ const osThreadAttr_t Chassis_Control_attributes = {
   .cb_size = sizeof(Chassis_ControlControlBlock),
   .stack_mem = &Chassis_ControlBuffer[0],
   .stack_size = sizeof(Chassis_ControlBuffer),
-  .priority = (osPriority_t) osPriorityHigh,
+  .priority = (osPriority_t) osPriorityHigh1,
 };
 /* Definitions for Safety_Monitor */
 osThreadId_t Safety_MonitorHandle;
@@ -102,7 +102,7 @@ const osThreadAttr_t Safety_Monitor_attributes = {
   .cb_size = sizeof(Safety_MonitorControlBlock),
   .stack_mem = &Safety_MonitorBuffer[0],
   .stack_size = sizeof(Safety_MonitorBuffer),
-  .priority = (osPriority_t) osPriorityAboveNormal7,
+  .priority = (osPriority_t) osPriorityAboveNormal2,
 };
 /* Definitions for Comm_Service */
 osThreadId_t Comm_ServiceHandle;
@@ -114,7 +114,7 @@ const osThreadAttr_t Comm_Service_attributes = {
   .cb_size = sizeof(Comm_ServiceControlBlock),
   .stack_mem = &Comm_ServiceBuffer[0],
   .stack_size = sizeof(Comm_ServiceBuffer),
-  .priority = (osPriority_t) osPriorityNormal6,
+  .priority = (osPriority_t) osPriorityAboveNormal6,
 };
 /* Definitions for IMU */
 osThreadId_t IMUHandle;
@@ -126,7 +126,31 @@ const osThreadAttr_t IMU_attributes = {
   .cb_size = sizeof(IMUControlBlock),
   .stack_mem = &IMUBuffer[0],
   .stack_size = sizeof(IMUBuffer),
-  .priority = (osPriority_t) osPriorityAboveNormal,
+  .priority = (osPriority_t) osPriorityAboveNormal4,
+};
+/* Definitions for Gimbal_Control */
+osThreadId_t Gimbal_ControlHandle;
+uint32_t Gimbal_ControlBuffer[ 512 ];
+osStaticThreadDef_t Gimbal_ControlControlBlock;
+const osThreadAttr_t Gimbal_Control_attributes = {
+  .name = "Gimbal_Control",
+  .cb_mem = &Gimbal_ControlControlBlock,
+  .cb_size = sizeof(Gimbal_ControlControlBlock),
+  .stack_mem = &Gimbal_ControlBuffer[0],
+  .stack_size = sizeof(Gimbal_ControlBuffer),
+  .priority = (osPriority_t) osPriorityHigh2,
+};
+/* Definitions for Shooter_Control */
+osThreadId_t Shooter_ControlHandle;
+uint32_t Shooter_ControlBuffer[ 512 ];
+osStaticThreadDef_t Shooter_ControlControlBlock;
+const osThreadAttr_t Shooter_Control_attributes = {
+  .name = "Shooter_Control",
+  .cb_mem = &Shooter_ControlControlBlock,
+  .cb_size = sizeof(Shooter_ControlControlBlock),
+  .stack_mem = &Shooter_ControlBuffer[0],
+  .stack_size = sizeof(Shooter_ControlBuffer),
+  .priority = (osPriority_t) osPriorityHigh,
 };
 
 /* Private function prototypes -----------------------------------------------*/
@@ -141,6 +165,8 @@ void Chassis_Control_Task(void *argument);
 void Safety_Monitor_Task(void *argument);
 void Comm_Service_Task(void *argument);
 void IMU_Task(void *argument);
+void Gimbal_Control_Task(void *argument);
+void Shooter_Control_Task(void *argument);
 
 extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -254,6 +280,12 @@ void MX_FREERTOS_Init(void) {
 
   /* creation of IMU */
   IMUHandle = osThreadNew(IMU_Task, NULL, &IMU_attributes);
+
+  /* creation of Gimbal_Control */
+  Gimbal_ControlHandle = osThreadNew(Gimbal_Control_Task, NULL, &Gimbal_Control_attributes);
+
+  /* creation of Shooter_Control */
+  Shooter_ControlHandle = osThreadNew(Shooter_Control_Task, NULL, &Shooter_Control_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -401,6 +433,42 @@ __weak void IMU_Task(void *argument)
     osDelay(1);
   }
   /* USER CODE END IMU_Task */
+}
+
+/* USER CODE BEGIN Header_Gimbal_Control_Task */
+/**
+* @brief Function implementing the Gimbal_Control thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Gimbal_Control_Task */
+__weak void Gimbal_Control_Task(void *argument)
+{
+  /* USER CODE BEGIN Gimbal_Control_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1000);
+  }
+  /* USER CODE END Gimbal_Control_Task */
+}
+
+/* USER CODE BEGIN Header_Shooter_Control_Task */
+/**
+* @brief Function implementing the Shooter_Control thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Shooter_Control_Task */
+__weak void Shooter_Control_Task(void *argument)
+{
+  /* USER CODE BEGIN Shooter_Control_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1000);
+  }
+  /* USER CODE END Shooter_Control_Task */
 }
 
 /* Private application code --------------------------------------------------*/
