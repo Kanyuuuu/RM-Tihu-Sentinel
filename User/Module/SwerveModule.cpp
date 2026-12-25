@@ -176,7 +176,12 @@ int16_t SwerveModule::updateDriveControl(
     }
 
     const float angle_error_rad = wrapAngleRad(target->angle_rad - current_angle_rad_);
-    const float alignment = std::clamp(std::cos(angle_error_rad), 0.0f, 1.0f);
+    const float cos_err = std::clamp(std::cos(angle_error_rad), 0.0f, 1.0f);
+    float alignment = cos_err;
+    for (uint8_t p = 1; p < chassis_config::control::DRIVE_ALIGNMENT_COS_POWER; ++p)
+    {
+        alignment *= cos_err;
+    }
     const float drive_speed_mps = target->speed_mps * alignment;
     const float target_rpm = drive_speed_mps * MPS_TO_MOTOR_RPM *
                              static_cast<float>(config_.drive_direction);

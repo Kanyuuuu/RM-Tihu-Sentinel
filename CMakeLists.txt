@@ -179,6 +179,18 @@ add_firmware_target(chassis-odometry-check
     DEFINES CHASSIS_ODOMETRY_TRACE=1
 )
 
+# 按需构建目标：带 VOFA YAW 航向角闭环专用遥测的正式底盘（12 通道，沿用 115200 bps）
+add_firmware_target(chassis-yaw-check
+    SOURCES ${CHASSIS_NORMAL_SOURCES}
+    DEFINES CHASSIS_YAW_TRACE=1
+)
+
+# 按需构建目标：带 VOFA 四轮理论/实测舵角与误差遥测的正式底盘（12 通道，沿用 115200 bps）
+add_firmware_target(chassis-steer-check
+    SOURCES ${CHASSIS_NORMAL_SOURCES}
+    DEFINES CHASSIS_STEER_TRACE=1
+)
+
 # 按需构建目标：整车四轮直线阶跃调参固件
 add_firmware_target(chassis-drive-step
     SOURCES User/App/chassis_step_app.cpp
@@ -242,6 +254,8 @@ add_custom_target(all-firmware
         ${CMAKE_PROJECT_NAME}
         chassis-motion-check
         chassis-odometry-check
+        chassis-yaw-check
+        chassis-steer-check
         chassis-drive-step
         swerve-drive-speed
         swerve-drive-angle

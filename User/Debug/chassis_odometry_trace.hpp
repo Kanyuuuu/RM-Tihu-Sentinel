@@ -2,13 +2,15 @@
 #include "User/App/board.hpp"
 #include "User/Algorithm/chassis_odometry.hpp"
 #include <iterator>
+#include <numbers>
 
 inline void publishChassisOdometry(const OdometryState& odom)
 {
+    constexpr float RAD_TO_DEG = 180.0f / std::numbers::pi_v<float>;
     const float channels[] = {
         odom.pose.x_m,                     // CH0 里程计世界系 X，m
         odom.pose.y_m,                     // CH1 里程计世界系 Y，m
-        odom.pose.yaw_rad,                 // CH2 里程计世界系航向，rad
+        odom.pose.yaw_rad * RAD_TO_DEG,    // CH2 里程计世界系航向，deg（-180 ~ +180）
         odom.total_distance_m,             // CH3 累计行驶路程，m（手推标定轮径）
         odom.velocity.vx,                  // CH4 车体实测前向速度，m/s
         odom.velocity.vy,                  // CH5 车体实测左向速度，m/s

@@ -1,6 +1,7 @@
 #include "chassis_control_task.hpp"
 
 #include <cmath>
+#include <numbers>
 
 #include "cmsis_os.h"
 #include "main.h"
@@ -9,14 +10,20 @@
 #include "User/Module/chassis.hpp"
 #include "User/Platform/sync.hpp"
 #include "User/RTOS/imu_task.hpp"
-#if defined(CHASSIS_MOTION_TRACE) && defined(CHASSIS_ODOMETRY_TRACE)
-#error "CHASSIS_MOTION_TRACE and CHASSIS_ODOMETRY_TRACE cannot be enabled simultaneously"
+#if (defined(CHASSIS_MOTION_TRACE) + defined(CHASSIS_ODOMETRY_TRACE) + defined(CHASSIS_YAW_TRACE) + defined(CHASSIS_STEER_TRACE)) > 1
+#error "Only one chassis VOFA trace mode can be enabled at a time"
 #endif
 #ifdef CHASSIS_MOTION_TRACE
 #include "User/Debug/chassis_motion_trace.hpp"
 #endif
 #ifdef CHASSIS_ODOMETRY_TRACE
 #include "User/Debug/chassis_odometry_trace.hpp"
+#endif
+#ifdef CHASSIS_YAW_TRACE
+#include "User/Debug/chassis_yaw_trace.hpp"
+#endif
+#ifdef CHASSIS_STEER_TRACE
+#include "User/Debug/chassis_steer_trace.hpp"
 #endif
 #include "User/Platform/time.hpp"
 #include "User/RTOS/comm_service_task.hpp"
@@ -54,6 +61,63 @@ void updatePowerInputFromVofa(power_limiter::PowerInput& power_input)
     if (board::vofa().takeCommand("power.lim", value) && std::isfinite(value))
     {
         power_input.power_limit_w = (value > 0.0f) ? value : 0.0f;
+    }
+}
+
+// 消费 VOFA 航向保持调试指令，运行期实时生效：
+// yaw.hold: <=0.5 关，(0.5, 1.5) 仅直行锁，>=1.5 原地+直行全程锁；
+// yaw.kp/ki/kd 仅接受有限非负值；yaw.step（单位 deg）仅在 yaw.hold=2 且已锁角时生效，其余状态直接丢弃防积压。
+void updateHeadingHoldFromVofa(uint8_t& vofa_heading_hold_mode, Chassis& target_chassis)
+{
+    float value = 0.0f;
+    if (board::vofa().takeCommand("yaw.hold", value) && std::isfinite(value))
+    {
+        if (value >= 1.5f)
+        {
+            vofa_heading_hold_mode = 2U;
+        }
+        else if (value > 0.5f)
+        {
+            vofa_heading_hold_mode = 1U;
+        }
+        else
+        {
+            vofa_heading_hold_mode = 0U;
+        }
+        target_chassis.setHeadingHoldStationary(vofa_heading_hold_mode == 2U);
+    }
+
+    const PID& pid = target_chassis.headingHoldPid();
+    float kp = pid.kp;
+    float ki = pid.ki;
+    float kd = pid.kd;
+    bool gains_changed = false;
+
+    if (board::vofa().takeCommand("yaw.kp", value) && std::isfinite(value) && value >= 0.0f)
+    {
+        kp = value;
+        gains_changed = true;
+    }
+    if (board::vofa().takeCommand("yaw.ki", value) && std::isfinite(value) && value >= 0.0f)
+    {
+        ki = value;
+        gains_changed = true;
+    }
+    if (board::vofa().takeCommand("yaw.kd", value) && std::isfinite(value) && value >= 0.0f)
+    {
+        kd = value;
+        gains_changed = true;
+    }
+    if (gains_changed)
+    {
+        (void)target_chassis.setHeadingHoldGains(kp, ki, kd);
+    }
+
+    if (board::vofa().takeCommand("yaw.step", value) &&
+        std::isfinite(value) && vofa_heading_hold_mode == 2U)
+    {
+        constexpr float DEG_TO_RAD = std::numbers::pi_v<float> / 180.0f;
+        (void)target_chassis.nudgeLockedHeading(value * DEG_TO_RAD);
     }
 }
 
@@ -114,6 +178,7 @@ extern "C" void Chassis_Control_Task(void* argument)
     ArbiterResult arbitrated{};
     power_limiter::PowerInput power_input{};
     power_input.enabled = chassis_config::power::ENABLED_BY_DEFAULT;
+    uint8_t vofa_heading_hold_mode = 0U;
 
     for (;;)
     {
@@ -148,9 +213,14 @@ extern "C" void Chassis_Control_Task(void* argument)
         }
 
         updatePowerInputFromVofa(power_input);
+        updateHeadingHoldFromVofa(vofa_heading_hold_mode, chassis);
+
+        // 仅在本拍副本上叠加 VOFA 航向保持调试开关，不改写仲裁缓存，关闭时立即恢复原命令语义。
+        ChassisCommand cycle_command = arbitrated.command;
+        cycle_command.heading_hold = cycle_command.heading_hold || (vofa_heading_hold_mode != 0U);
 
         const auto currents = chassis.runControlCycle(ChassisCycleInput{
-            .command = arbitrated.command,
+            .command = cycle_command,
             .command_fresh = arbitrated.command_fresh,
             .now_ms = now_ms,
             .now_tick = now_tick,
@@ -161,7 +231,7 @@ extern "C" void Chassis_Control_Task(void* argument)
         });
         const auto output = chassis.sendOutput(currents, now_ms);
 
-        chassis.updateStatus(arbitrated.command, arbitrated.command_fresh, now_ms, output);
+        chassis.updateStatus(cycle_command, arbitrated.command_fresh, now_ms, output);
         const ChassisStatus current_status = chassis.status();
         chassis_status_mailbox.publish(current_status);
         chassis_heartbeat_mailbox.publish(TaskHeartbeat{.last_ms = now_ms, .seen = true});
@@ -173,6 +243,22 @@ extern "C" void Chassis_Control_Task(void* argument)
 #endif
 #ifdef CHASSIS_ODOMETRY_TRACE
         publishChassisOdometry(odom_state);
+#endif
+#ifdef CHASSIS_YAW_TRACE
+        const auto wheel_vel = wheel_estimate
+            ? std::optional<ChassisVelocity>{wheel_estimate->velocity}
+            : std::nullopt;
+        publishChassisYaw(
+            current_status,
+            heading,
+            wheel_vel,
+            chassis.headingHoldPid(),
+            vofa_heading_hold_mode,
+            cycle_command.velocity.wz,
+            now_ms);
+#endif
+#ifdef CHASSIS_STEER_TRACE
+        publishChassisSteer(chassis.steeringAngles(now_ms));
 #endif
 
         wake_tick += PERIOD_TICKS;

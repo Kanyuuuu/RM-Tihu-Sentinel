@@ -73,6 +73,16 @@ struct ChassisStatus
     bool power_limited = false;
     bool x_lock_engaged = false;
     bool heading_locked = false;
+    float locked_yaw_rad = 0.0f;
+    float heading_yaw_error_rad = 0.0f;
+};
+
+// 四轮舵向理论解算角、实测角与最短角误差快照（顺序：0 左前、1 右前、2 右后、3 左后；无效/未使能为 NaN）。
+struct SteeringAnglesSnapshot
+{
+    std::array<float, 4> target_rad{};
+    std::array<float, 4> measured_rad{};
+    std::array<float, 4> error_rad{};
 };
 
 class Chassis
@@ -108,6 +118,15 @@ public:
     ChassisStatus status() const;
     std::optional<BodyVelocityEstimate> measuredVelocityEstimate(uint32_t now_ms) const;
     std::optional<ChassisVelocity> measuredVelocity(uint32_t now_ms) const;
+    SteeringAnglesSnapshot steeringAngles(uint32_t now_ms) const;
+
+    // 在线调整直线航向保持外环 PID 增益（仅接受有限非负值，参数变化时自动复位该环状态）。
+    bool setHeadingHoldGains(float kp, float ki, float kd);
+    const PID& headingHoldPid() const;
+    // 允许在静止状态下也保持航向锁（默认 false 仅行进间锁存，true 用于原地抗扰与角度阶跃调参）。
+    void setHeadingHoldStationary(bool enabled);
+    // 若当前已锁存航向，则将目标航向角平移 delta_rad（单位 rad，单次限幅 ±π）；未锁存时返回 false。
+    bool nudgeLockedHeading(float delta_rad);
 
 private:
     WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
@@ -141,10 +160,12 @@ private:
     ramp::Vec2 ref_velocity_{};
     float spin_phase_rad_{};
     float locked_yaw_rad_{};
+    float heading_yaw_error_rad_{};
     bool spin_blocked_{};
     MotorThermalGuard thermal_guard_{};
     MotorOutputGuard output_guard_{};
     bool heading_locked_{};
+    bool heading_hold_stationary_ = false;
     bool x_lock_engaged_{};
     uint32_t low_speed_cycles_ = 0;
     ChassisMode mode_ = ChassisMode::NoForce;
