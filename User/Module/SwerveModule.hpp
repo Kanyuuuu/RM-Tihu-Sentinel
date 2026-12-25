@@ -96,6 +96,7 @@ public:
 
     // 只读访问转向速度 PID，供参数查询和调试显示。
     float steeringAngleRad() const { return current_angle_rad_; }
+    std::optional<float> steeringTargetAngleRad() const { return last_target_angle_rad_; }
     const PID& steeringAnglePid() const { return steering_angle_pid_; }
     bool setSteeringAngleGains(float kp, float ki, float kd);
     const PID& steeringSpeedPid() const;

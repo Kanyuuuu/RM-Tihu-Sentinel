@@ -36,11 +36,14 @@ namespace control
 inline constexpr PidDefaults DRIVE_SPEED{21.0f, 1.0f, 0.0f, 10000.0f};
 inline constexpr PidDefaults STEERING_SPEED{25.0f, 10.0f, 0.0f, 10000.0f};
 // 舵角 rad → 舵向角速度 rad/s。
-inline constexpr PidDefaults STEERING_ANGLE{50.5f, 0.0f, 0.20f, 30.0f};
+inline constexpr PidDefaults STEERING_ANGLE{60.0f, 0.0f, 0.2f, 30.0f};
 inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
 inline constexpr float MAX_WHEEL_SPEED_MPS = 3.0f;  // 四轮统一等比缩放上限，m/s（实车可调）
 inline constexpr float STEERING_FLIP_HYSTERESIS_RAD =
     5.0f * std::numbers::pi_v<float> / 180.0f;      // 90° 就近翻转滞回带（5°）
+// 驱动速度随舵角误差的余弦衰减阶数（1: cos, 2: cos², 3: cos³；默认 3 抑制大误差搓胎与横偏）。
+inline constexpr uint8_t DRIVE_ALIGNMENT_COS_POWER = 3;
+static_assert(DRIVE_ALIGNMENT_COS_POWER >= 1 && DRIVE_ALIGNMENT_COS_POWER <= 4);
 inline constexpr float LINEAR_ACCEL_MPS2 = 3.0f;    // 平移合成加速度上限，m/s²
 inline constexpr float YAW_ACCEL_RAD_S2 = 6.0f;     // 旋转角加速度上限，rad/s²
 }

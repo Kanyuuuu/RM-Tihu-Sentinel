@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <numbers>
 
 namespace
@@ -151,6 +152,8 @@ void Chassis::updateStatus(const ChassisCommand& command, bool command_fresh,
     next.power_limited = last_power_result_.limited;
     next.x_lock_engaged = x_lock_engaged_;
     next.heading_locked = heading_locked_;
+    next.locked_yaw_rad = locked_yaw_rad_;
+    next.heading_yaw_error_rad = heading_locked_ ? heading_yaw_error_rad_ : 0.0f;
 
     status_ = next;
 }
@@ -161,6 +164,7 @@ void Chassis::clearMotionStates()
     ref_velocity_ = {};
     spin_phase_rad_ = 0.0f;
     heading_locked_ = false;
+    heading_yaw_error_rad_ = 0.0f;
     x_lock_engaged_ = false;
     low_speed_cycles_ = 0;
     last_power_result_ = {};
@@ -272,6 +276,7 @@ void Chassis::handleModeTransition(
     if (mode_ != ChassisMode::Independent)
     {
         heading_locked_ = false;
+        heading_yaw_error_rad_ = 0.0f;
         heading_hold_pid_.reset();
     }
     if (mode_ != ChassisMode::FollowGimbal)
@@ -304,6 +309,7 @@ void Chassis::handleModeTransition(
     else if (mode_ == ChassisMode::Independent)
     {
         heading_locked_ = false;
+        heading_yaw_error_rad_ = 0.0f;
         heading_hold_pid_.reset();
     }
 }
@@ -419,6 +425,7 @@ void Chassis::updateIndependentVelocity(const ChassisCycleInput& input, float dt
     if (!command.heading_hold || !imu_fresh)
     {
         heading_locked_ = false;
+        heading_yaw_error_rad_ = 0.0f;
         heading_hold_pid_.reset();
     }
     else
@@ -428,10 +435,12 @@ void Chassis::updateIndependentVelocity(const ChassisCycleInput& input, float dt
         const bool linear_active =
             std::hypot(command.velocity.vx, command.velocity.vy) > LINEAR_ACTIVE_MPS ||
             std::hypot(linear.x, linear.y) > LINEAR_ACTIVE_MPS;
+        const bool hold_active = heading_hold_stationary_ || linear_active;
 
-        if (yaw_commanded || !linear_active)
+        if (yaw_commanded || !hold_active)
         {
             heading_locked_ = false;
+            heading_yaw_error_rad_ = 0.0f;
             heading_hold_pid_.reset();
         }
         else
@@ -444,17 +453,17 @@ void Chassis::updateIndependentVelocity(const ChassisCycleInput& input, float dt
                 {
                     locked_yaw_rad_ = heading.yaw_rad;
                     heading_locked_ = true;
+                    heading_yaw_error_rad_ = 0.0f;
                     heading_hold_pid_.reset();
                 }
             }
 
             if (heading_locked_)
             {
-                float yaw_error_rad = wrapAngleRad(locked_yaw_rad_ - heading.yaw_rad);
-                if (std::fabs(yaw_error_rad) <= DEADZONE_RAD)
-                {
-                    yaw_error_rad = 0.0f;
-                }
+                const float raw_yaw_error_rad = wrapAngleRad(locked_yaw_rad_ - heading.yaw_rad);
+                heading_yaw_error_rad_ = raw_yaw_error_rad;
+                const float yaw_error_rad =
+                    (std::fabs(raw_yaw_error_rad) <= DEADZONE_RAD) ? 0.0f : raw_yaw_error_rad;
                 target_wz = heading_hold_pid_.updateWithFeedbackRate(
                     yaw_error_rad, heading.gyro_z_rad_s, dt_s);
             }
@@ -668,4 +677,68 @@ std::optional<ChassisVelocity> Chassis::measuredVelocity(uint32_t now_ms) const
 {
     const auto estimate = measuredVelocityEstimate(now_ms);
     return estimate ? std::optional<ChassisVelocity>{estimate->velocity} : std::nullopt;
+}
+
+SteeringAnglesSnapshot Chassis::steeringAngles(uint32_t now_ms) const
+{
+    const float missing = std::numeric_limits<float>::quiet_NaN();
+    SteeringAnglesSnapshot snap{};
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        const bool online = modules_[i].isSteeringOnline(now_ms);
+        const float measured = online ? modules_[i].steeringAngleRad() : missing;
+        const auto target_opt = modules_[i].steeringTargetAngleRad();
+        const float target = (target_opt && std::isfinite(*target_opt)) ? *target_opt : missing;
+        snap.target_rad[i] = target;
+        snap.measured_rad[i] = std::isfinite(measured) ? measured : missing;
+        snap.error_rad[i] = (std::isfinite(target) && std::isfinite(snap.measured_rad[i]))
+            ? wrapAngleRad(target - snap.measured_rad[i])
+            : missing;
+    }
+    return snap;
+}
+
+bool Chassis::setHeadingHoldGains(float kp, float ki, float kd)
+{
+    if (!std::isfinite(kp) || !std::isfinite(ki) || !std::isfinite(kd) ||
+        kp < 0.0f || ki < 0.0f || kd < 0.0f)
+    {
+        return false;
+    }
+
+    if (kp == heading_hold_pid_.kp &&
+        ki == heading_hold_pid_.ki &&
+        kd == heading_hold_pid_.kd)
+    {
+        return true;
+    }
+
+    heading_hold_pid_.kp = kp;
+    heading_hold_pid_.ki = ki;
+    heading_hold_pid_.kd = kd;
+    heading_hold_pid_.reset();
+    return true;
+}
+
+const PID& Chassis::headingHoldPid() const
+{
+    return heading_hold_pid_;
+}
+
+void Chassis::setHeadingHoldStationary(bool enabled)
+{
+    heading_hold_stationary_ = enabled;
+}
+
+bool Chassis::nudgeLockedHeading(float delta_rad)
+{
+    if (!heading_locked_ || !std::isfinite(delta_rad))
+    {
+        return false;
+    }
+
+    constexpr float PI = std::numbers::pi_v<float>;
+    const float clamped_rad = std::clamp(delta_rad, -PI, PI);
+    locked_yaw_rad_ = wrapAngleRad(locked_yaw_rad_ + clamped_rad);
+    return true;
 }
