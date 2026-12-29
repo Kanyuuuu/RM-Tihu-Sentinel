@@ -154,6 +154,15 @@ void Chassis::updateStatus(const ChassisCommand& command, bool command_fresh,
     next.heading_locked = heading_locked_;
     next.locked_yaw_rad = locked_yaw_rad_;
     next.heading_yaw_error_rad = heading_locked_ ? heading_yaw_error_rad_ : 0.0f;
+    next.wheel_desat_scale = last_wheel_desat_scale_;
+    next.spin_yaw_comp_time_s = spin_yaw_comp_time_s_;
+    if (mode_ == ChassisMode::Spin)
+    {
+        next.spin_reference = active_spin_reference_;
+        next.spin_ref_vx_mps = ref_velocity_.x;
+        next.spin_ref_vy_mps = ref_velocity_.y;
+        next.spin_ref_yaw_rad = activeSpinReferenceYaw();
+    }
 
     status_ = next;
 }
@@ -167,6 +176,7 @@ void Chassis::clearMotionStates()
     heading_yaw_error_rad_ = 0.0f;
     x_lock_engaged_ = false;
     low_speed_cycles_ = 0;
+    last_wheel_desat_scale_ = 1.0f;
     last_power_result_ = {};
     follow_yaw_pid_.reset();
     heading_hold_pid_.reset();
@@ -219,7 +229,8 @@ static ChassisMode resolveMode(const ChassisCycleInput& input)
     }
 }
 
-Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity) const
+Chassis::WheelTargets Chassis::solveWheelTargets(
+    const ChassisVelocity& velocity, float& desat_scale) const
 {
     WheelTargets raw_targets{};
 
@@ -231,7 +242,7 @@ Chassis::WheelTargets Chassis::solveWheelTargets(const ChassisVelocity& velocity
         );
     }
 
-    desaturateWheelTargets(raw_targets, chassis_config::control::MAX_WHEEL_SPEED_MPS);
+    desat_scale = desaturateWheelTargets(raw_targets, chassis_config::control::MAX_WHEEL_SPEED_MPS);
     return raw_targets;
 }
 
@@ -241,6 +252,7 @@ std::array<std::optional<SwerveWheelTarget>, 4> Chassis::prepareWheelTargets(
     std::array<std::optional<SwerveWheelTarget>, 4> targets{};
     if (x_lock_active)
     {
+        last_wheel_desat_scale_ = 1.0f;
         for (uint32_t i = 0; i < targets.size(); ++i)
         {
             const auto& pos = modules_[i].position();
@@ -251,12 +263,19 @@ std::array<std::optional<SwerveWheelTarget>, 4> Chassis::prepareWheelTargets(
         return targets;
     }
 
-    const auto raw_targets = solveWheelTargets(control_velocity_);
+    const auto raw_targets = solveWheelTargets(control_velocity_, last_wheel_desat_scale_);
     for (uint32_t i = 0; i < targets.size(); ++i)
     {
         targets[i] = modules_[i].prepareTarget(raw_targets[i], now_ms);
     }
     return targets;
+}
+
+float Chassis::activeSpinReferenceYaw() const
+{
+    return (active_spin_reference_ == SpinReference::WorldYaw)
+        ? spin_world_yaw_rad_
+        : entry_yaw_rad_;
 }
 
 void Chassis::handleModeTransition(
@@ -290,9 +309,24 @@ void Chassis::handleModeTransition(
 
     if (mode_ == ChassisMode::Spin)
     {
-        entry_yaw_rad_ = input.heading.yaw_rad;
-        // 进入瞬间车体系与进入参考系重合，承接当前速度实现无跳变切入。
-        ref_velocity_ = {control_velocity_.vx, control_velocity_.vy};
+        const SpinReference requested_ref =
+            (input.command.spin_reference == SpinReference::WorldYaw)
+                ? SpinReference::WorldYaw
+                : SpinReference::EntryYaw;
+        active_spin_reference_ = requested_ref;
+        if (requested_ref == SpinReference::WorldYaw)
+        {
+            // 将当前车体线速度旋到固定世界参考系，实现切入小陀螺零跳变。
+            const float body_in_world_rad = wrapAngleRad(input.heading.yaw_rad - spin_world_yaw_rad_);
+            const auto ref = referenceToBody(control_velocity_, body_in_world_rad, 0.0f);
+            ref_velocity_ = {ref.vx, ref.vy};
+        }
+        else
+        {
+            entry_yaw_rad_ = input.heading.yaw_rad;
+            // 进入瞬间车体系与进入参考系重合，承接当前速度实现无跳变切入。
+            ref_velocity_ = {control_velocity_.vx, control_velocity_.vy};
+        }
         spin_phase_rad_ = 0.0f;
     }
     else if (mode_ == ChassisMode::FollowGimbal)
@@ -316,17 +350,38 @@ void Chassis::handleModeTransition(
 
 void Chassis::updateSpinVelocity(const ChassisCycleInput& input, float dt_s)
 {
+    using namespace chassis_config::spin;
     const auto& command = input.command;
     const auto& heading = input.heading;
+    const SpinReference requested_ref =
+        (command.spin_reference == SpinReference::WorldYaw)
+            ? SpinReference::WorldYaw
+            : SpinReference::EntryYaw;
+    if (requested_ref != active_spin_reference_)
+    {
+        const float old_ref_yaw = activeSpinReferenceYaw();
+        if (requested_ref == SpinReference::EntryYaw)
+        {
+            entry_yaw_rad_ = heading.yaw_rad;
+        }
+        active_spin_reference_ = requested_ref;
+        const float new_ref_yaw = activeSpinReferenceYaw();
+        const auto rotated = referenceToBody(
+            {ref_velocity_.x, ref_velocity_.y, 0.0f},
+            wrapAngleRad(old_ref_yaw - new_ref_yaw),
+            0.0f);
+        ref_velocity_ = {rotated.vx, rotated.vy};
+    }
+
     const uint32_t heading_age_ms = input.now_ms - heading.sample_ms;
     const float heading_age_s =
-        heading_age_ms < chassis_config::spin::HEADING_TIMEOUT_MS
+        heading_age_ms < HEADING_TIMEOUT_MS
             ? static_cast<float>(heading_age_ms) * 0.001f
             : 0.0f;
     const float predicted_yaw_rad =
         heading.yaw_rad +
-        heading.gyro_z_rad_s * (heading_age_s + chassis_config::spin::YAW_COMP_TIME_S);
-    const float reference_in_body_rad = wrapAngleRad(entry_yaw_rad_ - predicted_yaw_rad);
+        heading.gyro_z_rad_s * (heading_age_s + spin_yaw_comp_time_s_);
+    const float reference_in_body_rad = wrapAngleRad(activeSpinReferenceYaw() - predicted_yaw_rad);
 
     ref_velocity_ = ramp::step2D(
         ref_velocity_,
@@ -335,17 +390,16 @@ void Chassis::updateSpinVelocity(const ChassisCycleInput& input, float dt_s)
         dt_s
     );
 
-    float target_wz = command.spin_speed_rad_s;
+    float target_wz = std::clamp(command.spin_speed_rad_s, -MAX_SPEED_RAD_S, MAX_SPEED_RAD_S);
     if (command.variable_spin)
     {
-        using namespace chassis_config::spin;
         const float base_abs = std::fabs(target_wz);
         if (base_abs >= MIN_VARIABLE_BASE_RAD_S)
         {
             constexpr float TWO_PI = 2.0f * std::numbers::pi_v<float>;
             spin_phase_rad_ = std::fmod(spin_phase_rad_ + TWO_PI * VARIABLE_FREQ_HZ * dt_s, TWO_PI);
             const float amp = std::min(base_abs * VARIABLE_AMP_RATIO, VARIABLE_MAX_AMP_RAD_S);
-            const float modulated_abs = base_abs + amp * std::sin(spin_phase_rad_);
+            const float modulated_abs = std::min(base_abs + amp * std::sin(spin_phase_rad_), MAX_SPEED_RAD_S);
             target_wz = (target_wz >= 0.0f) ? modulated_abs : -modulated_abs;
         }
         else
@@ -361,7 +415,7 @@ void Chassis::updateSpinVelocity(const ChassisCycleInput& input, float dt_s)
     const float wz = ramp::step(
         control_velocity_.wz,
         target_wz,
-        chassis_config::spin::ACCEL_RAD_S2,
+        ACCEL_RAD_S2,
         dt_s
     );
     control_velocity_ = referenceToBody(
@@ -741,4 +795,67 @@ bool Chassis::nudgeLockedHeading(float delta_rad)
     const float clamped_rad = std::clamp(delta_rad, -PI, PI);
     locked_yaw_rad_ = wrapAngleRad(locked_yaw_rad_ + clamped_rad);
     return true;
+}
+
+float Chassis::maxSteeringErrorRad(uint32_t now_ms) const
+{
+    float max_err = -1.0f;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        if (!modules_[i].isSteeringOnline(now_ms))
+        {
+            continue;
+        }
+        const float measured = modules_[i].steeringAngleRad();
+        const auto target_opt = modules_[i].steeringTargetAngleRad();
+        if (!target_opt || !std::isfinite(*target_opt) || !std::isfinite(measured))
+        {
+            continue;
+        }
+        const float err = std::fabs(wrapAngleRad(*target_opt - measured));
+        if (err > max_err)
+        {
+            max_err = err;
+        }
+    }
+    return (max_err >= 0.0f) ? max_err : std::numeric_limits<float>::quiet_NaN();
+}
+
+bool Chassis::setSpinYawCompTime(float comp_time_s)
+{
+    if (!std::isfinite(comp_time_s) || comp_time_s < 0.0f)
+    {
+        return false;
+    }
+    spin_yaw_comp_time_s_ = std::clamp(comp_time_s, 0.0f, chassis_config::spin::MAX_YAW_COMP_TIME_S);
+    return true;
+}
+
+float Chassis::spinYawCompTime() const
+{
+    return spin_yaw_comp_time_s_;
+}
+
+bool Chassis::anchorSpinWorldYaw(float yaw_rad)
+{
+    if (!std::isfinite(yaw_rad))
+    {
+        return false;
+    }
+    const float new_yaw = wrapAngleRad(yaw_rad);
+    if (mode_ == ChassisMode::Spin && active_spin_reference_ == SpinReference::WorldYaw)
+    {
+        const auto rotated = referenceToBody(
+            {ref_velocity_.x, ref_velocity_.y, 0.0f},
+            wrapAngleRad(spin_world_yaw_rad_ - new_yaw),
+            0.0f);
+        ref_velocity_ = {rotated.vx, rotated.vy};
+    }
+    spin_world_yaw_rad_ = new_yaw;
+    return true;
+}
+
+float Chassis::spinWorldYaw() const
+{
+    return spin_world_yaw_rad_;
 }

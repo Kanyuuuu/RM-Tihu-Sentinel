@@ -191,6 +191,12 @@ add_firmware_target(chassis-steer-check
     DEFINES CHASSIS_STEER_TRACE=1
 )
 
+# 按需构建目标：带 VOFA 小陀螺平移标定专用遥测的正式底盘（12 通道，沿用 115200 bps）
+add_firmware_target(chassis-spin-check
+    SOURCES ${CHASSIS_NORMAL_SOURCES}
+    DEFINES CHASSIS_SPIN_TRACE=1
+)
+
 # 按需构建目标：整车四轮直线阶跃调参固件
 add_firmware_target(chassis-drive-step
     SOURCES User/App/chassis_step_app.cpp
@@ -256,6 +262,7 @@ add_custom_target(all-firmware
         chassis-odometry-check
         chassis-yaw-check
         chassis-steer-check
+        chassis-spin-check
         chassis-drive-step
         swerve-drive-speed
         swerve-drive-angle

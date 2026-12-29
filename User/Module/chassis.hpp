@@ -75,6 +75,12 @@ struct ChassisStatus
     bool heading_locked = false;
     float locked_yaw_rad = 0.0f;
     float heading_yaw_error_rad = 0.0f;
+    float wheel_desat_scale = 1.0f;
+    SpinReference spin_reference = SpinReference::EntryYaw;
+    float spin_ref_vx_mps = 0.0f;
+    float spin_ref_vy_mps = 0.0f;
+    float spin_ref_yaw_rad = 0.0f;
+    float spin_yaw_comp_time_s = chassis_config::spin::YAW_COMP_TIME_S;
 };
 
 // 四轮舵向理论解算角、实测角与最短角误差快照（顺序：0 左前、1 右前、2 右后、3 左后；无效/未使能为 NaN）。
@@ -119,6 +125,7 @@ public:
     std::optional<BodyVelocityEstimate> measuredVelocityEstimate(uint32_t now_ms) const;
     std::optional<ChassisVelocity> measuredVelocity(uint32_t now_ms) const;
     SteeringAnglesSnapshot steeringAngles(uint32_t now_ms) const;
+    float maxSteeringErrorRad(uint32_t now_ms) const;
 
     // 在线调整直线航向保持外环 PID 增益（仅接受有限非负值，参数变化时自动复位该环状态）。
     bool setHeadingHoldGains(float kp, float ki, float kd);
@@ -128,10 +135,18 @@ public:
     // 若当前已锁存航向，则将目标航向角平移 delta_rad（单位 rad，单次限幅 ±π）；未锁存时返回 false。
     bool nudgeLockedHeading(float delta_rad);
 
+    // 在线调整小陀螺航向相位滞后前馈时间（仅接受有限非负值，上限 MAX_YAW_COMP_TIME_S）。
+    bool setSpinYawCompTime(float comp_time_s);
+    float spinYawCompTime() const;
+    // 设置/重锚小陀螺 WorldYaw 参考系零点（rad）；当前正处于 Spin+WorldYaw 时自动旋转 ref_velocity_ 保持无跳变。
+    bool anchorSpinWorldYaw(float yaw_rad);
+    float spinWorldYaw() const;
+
 private:
-    WheelTargets solveWheelTargets(const ChassisVelocity& velocity) const;
+    WheelTargets solveWheelTargets(const ChassisVelocity& velocity, float& desat_scale) const;
     std::array<std::optional<SwerveWheelTarget>, 4> prepareWheelTargets(
         bool x_lock_active, uint32_t now_ms);
+    float activeSpinReferenceYaw() const;
 
     // 清零斜坡、模式内部状态与四轮闭环（不重置计时基准与入陀螺参考角）。
     void clearMotionStates();
@@ -157,6 +172,10 @@ private:
 
     // 模式参考系状态与外环控制器。
     float entry_yaw_rad_{};
+    float spin_world_yaw_rad_{};
+    SpinReference active_spin_reference_ = SpinReference::EntryYaw;
+    float spin_yaw_comp_time_s_ = chassis_config::spin::YAW_COMP_TIME_S;
+    float last_wheel_desat_scale_ = 1.0f;
     ramp::Vec2 ref_velocity_{};
     float spin_phase_rad_{};
     float locked_yaw_rad_{};

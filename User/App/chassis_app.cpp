@@ -22,7 +22,8 @@ void appSetup()
     // 注册正式底盘运行时 VOFA 调试命令（调度器启动前注册，无并发竞争）。
     const char* const vofa_commands[] = {
         "power.en", "power.lim", "odom.rst", "beep.en",
-        "yaw.hold", "yaw.kp", "yaw.ki", "yaw.kd", "yaw.step"
+        "yaw.hold", "yaw.kp", "yaw.ki", "yaw.kd", "yaw.step",
+        "spin.wz", "spin.comp", "spin.var", "spin.ref"
     };
     for (const char* name : vofa_commands)
     {

@@ -27,8 +27,8 @@ SwerveWheelTarget solveSwerveWheel(
 );
 
 // 四轮轮速饱和等比缩放：若任意轮速超过 max_wheel_speed_mps，
-// 则四轮按同一比例缩小以保持刚体瞬时运动几何关系不变。
-void desaturateWheelTargets(
+// 则四轮按同一比例缩小以保持刚体瞬时运动几何关系不变，并返回实际缩放系数 (0, 1]。
+float desaturateWheelTargets(
     std::array<SwerveWheelTarget, 4>& targets,
     float max_wheel_speed_mps
 );
