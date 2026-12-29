@@ -1,5 +1,6 @@
 #include "chassis_control_task.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -10,7 +11,7 @@
 #include "User/Module/chassis.hpp"
 #include "User/Platform/sync.hpp"
 #include "User/RTOS/imu_task.hpp"
-#if (defined(CHASSIS_MOTION_TRACE) + defined(CHASSIS_ODOMETRY_TRACE) + defined(CHASSIS_YAW_TRACE) + defined(CHASSIS_STEER_TRACE)) > 1
+#if (defined(CHASSIS_MOTION_TRACE) + defined(CHASSIS_ODOMETRY_TRACE) + defined(CHASSIS_YAW_TRACE) + defined(CHASSIS_STEER_TRACE) + defined(CHASSIS_SPIN_TRACE)) > 1
 #error "Only one chassis VOFA trace mode can be enabled at a time"
 #endif
 #ifdef CHASSIS_MOTION_TRACE
@@ -24,6 +25,9 @@
 #endif
 #ifdef CHASSIS_STEER_TRACE
 #include "User/Debug/chassis_steer_trace.hpp"
+#endif
+#ifdef CHASSIS_SPIN_TRACE
+#include "User/Debug/chassis_spin_trace.hpp"
 #endif
 #include "User/Platform/time.hpp"
 #include "User/RTOS/comm_service_task.hpp"
@@ -121,6 +125,75 @@ void updateHeadingHoldFromVofa(uint8_t& vofa_heading_hold_mode, Chassis& target_
     }
 }
 
+struct VofaSpinOverride
+{
+    bool wz_override = false;
+    float wz_rad_s = 0.0f;
+    bool variable_spin = false;
+    bool ref_override = false;
+    SpinReference reference = SpinReference::EntryYaw;
+};
+
+// 消费 VOFA 小陀螺平移调试指令，运行期实时生效：
+// spin.wz: 0 恢复遥控默认值，非零覆盖基准转速并限幅 ±MAX_SPEED_RAD_S；
+// spin.comp: 相位滞后前馈时间（ms，非负，上限 MAX_YAW_COMP_TIME_S）；
+// spin.var: >0.5 开启变速小陀螺，<=0.5 关闭；
+// spin.ref: <=0.5 EntryYaw（默认），(0.5, 1.5) WorldYaw，>=1.5 重锚当前航向为 WorldYaw 零点。
+void updateSpinTuningFromVofa(VofaSpinOverride& vofa_spin,
+                              Chassis& target_chassis,
+                              const HeadingSample& heading,
+                              uint32_t now_ms)
+{
+    using namespace chassis_config::spin;
+    float value = 0.0f;
+    if (board::vofa().takeCommand("spin.wz", value) && std::isfinite(value))
+    {
+        if (std::fabs(value) <= 1.0e-3f)
+        {
+            vofa_spin.wz_override = false;
+            vofa_spin.wz_rad_s = 0.0f;
+        }
+        else
+        {
+            vofa_spin.wz_override = true;
+            vofa_spin.wz_rad_s = std::clamp(value, -MAX_SPEED_RAD_S, MAX_SPEED_RAD_S);
+        }
+    }
+
+    if (board::vofa().takeCommand("spin.comp", value) && std::isfinite(value) && value >= 0.0f)
+    {
+        (void)target_chassis.setSpinYawCompTime(value * 0.001f);
+    }
+
+    if (board::vofa().takeCommand("spin.var", value) && std::isfinite(value))
+    {
+        vofa_spin.variable_spin = (value > 0.5f);
+    }
+
+    if (board::vofa().takeCommand("spin.ref", value) && std::isfinite(value))
+    {
+        if (value >= 1.5f)
+        {
+            if (heading.fresh(now_ms, HEADING_TIMEOUT_MS))
+            {
+                (void)target_chassis.anchorSpinWorldYaw(heading.yaw_rad);
+            }
+            vofa_spin.ref_override = true;
+            vofa_spin.reference = SpinReference::WorldYaw;
+        }
+        else if (value > 0.5f)
+        {
+            vofa_spin.ref_override = true;
+            vofa_spin.reference = SpinReference::WorldYaw;
+        }
+        else
+        {
+            vofa_spin.ref_override = false;
+            vofa_spin.reference = SpinReference::EntryYaw;
+        }
+    }
+}
+
 void processOdometryResetRequests()
 {
     OdometryPose reset_pose{};
@@ -179,6 +252,7 @@ extern "C" void Chassis_Control_Task(void* argument)
     power_limiter::PowerInput power_input{};
     power_input.enabled = chassis_config::power::ENABLED_BY_DEFAULT;
     uint8_t vofa_heading_hold_mode = 0U;
+    VofaSpinOverride vofa_spin{};
 
     for (;;)
     {
@@ -214,10 +288,23 @@ extern "C" void Chassis_Control_Task(void* argument)
 
         updatePowerInputFromVofa(power_input);
         updateHeadingHoldFromVofa(vofa_heading_hold_mode, chassis);
+        updateSpinTuningFromVofa(vofa_spin, chassis, heading, now_ms);
 
-        // 仅在本拍副本上叠加 VOFA 航向保持调试开关，不改写仲裁缓存，关闭时立即恢复原命令语义。
+        // 仅在本拍副本上叠加 VOFA 调试开关，不改写仲裁缓存，关闭时立即恢复原命令语义。
         ChassisCommand cycle_command = arbitrated.command;
         cycle_command.heading_hold = cycle_command.heading_hold || (vofa_heading_hold_mode != 0U);
+        if (cycle_command.mode == ChassisMode::Spin)
+        {
+            if (vofa_spin.wz_override)
+            {
+                cycle_command.spin_speed_rad_s = vofa_spin.wz_rad_s;
+            }
+            cycle_command.variable_spin = cycle_command.variable_spin || vofa_spin.variable_spin;
+            if (vofa_spin.ref_override)
+            {
+                cycle_command.spin_reference = vofa_spin.reference;
+            }
+        }
 
         const auto currents = chassis.runControlCycle(ChassisCycleInput{
             .command = cycle_command,
@@ -259,6 +346,17 @@ extern "C" void Chassis_Control_Task(void* argument)
 #endif
 #ifdef CHASSIS_STEER_TRACE
         publishChassisSteer(chassis.steeringAngles(now_ms));
+#endif
+#ifdef CHASSIS_SPIN_TRACE
+        const auto wheel_vel = wheel_estimate
+            ? std::optional<ChassisVelocity>{wheel_estimate->velocity}
+            : std::nullopt;
+        publishChassisSpin(
+            current_status,
+            heading,
+            wheel_vel,
+            chassis.maxSteeringErrorRad(now_ms),
+            now_ms);
 #endif
 
         wake_tick += PERIOD_TICKS;

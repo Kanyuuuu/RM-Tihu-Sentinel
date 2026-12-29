@@ -20,13 +20,13 @@ SwerveWheelTarget solveSwerveWheel(
     return {speed_mps, std::atan2(wheel_vy, wheel_vx)};
 }
 
-void desaturateWheelTargets(
+float desaturateWheelTargets(
     std::array<SwerveWheelTarget, 4>& targets,
     float max_wheel_speed_mps)
 {
     if (!std::isfinite(max_wheel_speed_mps) || max_wheel_speed_mps <= 0.0f)
     {
-        return;
+        return 1.0f;
     }
 
     float max_speed = 0.0f;
@@ -45,7 +45,10 @@ void desaturateWheelTargets(
         {
             target.speed_mps *= scale;
         }
+        return scale;
     }
+
+    return 1.0f;
 }
 
 namespace

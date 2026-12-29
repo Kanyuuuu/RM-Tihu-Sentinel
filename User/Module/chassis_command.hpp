@@ -17,12 +17,19 @@ enum class ChassisMode : uint8_t
     AutoCalibrate       // 预留：底盘与云台朝向对齐
 };
 
+// 小陀螺平移参考系选择。
+enum class SpinReference : uint8_t
+{
+    EntryYaw,  // 进入小陀螺瞬间的车头朝向（默认）
+    WorldYaw   // IMU 固定世界航向（默认开机 0 rad，可按需重锚）
+};
+
 // 通信侧按有效输入帧发布；底盘任务取走新请求，并保留最后一条。
 struct ChassisCommand
 {
     ChassisMode mode = ChassisMode::NoForce;
 
-    // Independent 的平移量在车体系，Spin 在进入时的车头坐标系，FollowGimbal 在云台坐标系。
+    // Independent 的平移量在车体系，Spin 按 spin_reference（进入车头系或固定世界系），FollowGimbal 在云台坐标系。
     // vx 向前、vy 向左，单位 m/s；
     // wz 逆时针为正，单位 rad/s。
     ChassisVelocity velocity{};
@@ -45,4 +52,7 @@ struct ChassisCommand
 
     // Independent 模式使用：是否在直行（wz == 0）时启用 IMU 航向保持闭环（默认 false 关闭）。
     bool heading_hold = false;
+
+    // Spin 模式使用：平移指令参考系（默认 EntryYaw，保持兼容）。
+    SpinReference spin_reference = SpinReference::EntryYaw;
 };

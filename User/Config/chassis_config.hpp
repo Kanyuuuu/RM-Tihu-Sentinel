@@ -38,7 +38,7 @@ inline constexpr PidDefaults STEERING_SPEED{25.0f, 10.0f, 0.0f, 10000.0f};
 // 舵角 rad → 舵向角速度 rad/s。
 inline constexpr PidDefaults STEERING_ANGLE{60.0f, 0.0f, 0.2f, 30.0f};
 inline constexpr float WHEEL_STOP_SPEED_MPS = 0.01f;
-inline constexpr float MAX_WHEEL_SPEED_MPS = 3.0f;  // 四轮统一等比缩放上限，m/s（实车可调）
+inline constexpr float MAX_WHEEL_SPEED_MPS = 2.5f;  // 四轮统一等比缩放上限，m/s（对齐 M3508 19:1 + 48 mm 轮 24 V 负载上限）
 inline constexpr float STEERING_FLIP_HYSTERESIS_RAD =
     5.0f * std::numbers::pi_v<float> / 180.0f;      // 90° 就近翻转滞回带（5°）
 // 驱动速度随舵角误差的余弦衰减阶数（1: cos, 2: cos², 3: cos³；默认 3 抑制大误差搓胎与横偏）。
@@ -145,12 +145,15 @@ inline constexpr float STICK_DEADZONE = 0.05f;  // 死区阈值，死区外线�
 
 namespace spin
 {
-inline constexpr float BASE_SPEED_RAD_S = 1.0f;
+inline constexpr float BASE_SPEED_RAD_S = 2.0f;
 inline constexpr float SPEED_TRIM_RAD_S = 1.0f;
+inline constexpr float MAX_SPEED_RAD_S = 10.0f;         // 小陀螺目标角速度安全上限（含 VOFA 覆盖与变速峰值），rad/s
 inline constexpr float ACCEL_RAD_S2 = 2.0f;
 inline constexpr float STICK_DEADZONE = 0.03f;
 inline constexpr uint32_t HEADING_TIMEOUT_MS = 30;
 inline constexpr float YAW_COMP_TIME_S = 0.0f;          // 小陀螺航向相位滞后前馈时间，秒（实车可调）
+inline constexpr float MAX_YAW_COMP_TIME_S = 0.15f;     // 小陀螺航向相位滞后前馈时间上限，秒
+static_assert(MAX_SPEED_RAD_S > 0.0f && MAX_YAW_COMP_TIME_S >= 0.0f);
 // 变速小陀螺正弦调制参数：瞬时目标转速在 [1 - RATIO, 1 + RATIO] * |base| 内波动，保持同向不过零。
 inline constexpr float VARIABLE_AMP_RATIO = 0.35f;      // 相对基准转速的调制幅值比例
 inline constexpr float VARIABLE_MAX_AMP_RAD_S = 1.5f;   // 调制幅值绝对上限，rad/s
