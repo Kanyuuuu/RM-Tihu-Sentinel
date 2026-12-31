@@ -4,6 +4,7 @@
 
 #include "User/BSP/bsp_can.hpp"
 #include "User/BSP/bsp_uart.hpp"
+#include "User/BSP/bsp_usb_vcp.hpp"
 #include "User/Device/DR16.hpp"
 #include "User/Device/bmi088.hpp"
 #include "User/Module/Vofa.hpp"
@@ -15,6 +16,7 @@ BspCan& can1();
 BspCan& can2();
 BspUart& remoteUart();  // USART3 (DBUS / DR16)
 BspUart& vofaUart();    // USART1 (VOFA+)
+BspUsbVcp& usbVcp();    // USB OTG FS CDC (26Navigation 上位机)
 
 // 板级公共设备与模块实例（文件作用域静态构造，无延迟初始化竞态）
 BMI088& imuSensor();

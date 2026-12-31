@@ -126,6 +126,9 @@ extern "C" void Safety_Monitor_Task(void* argument)
         }
         snapshot.imu_health = readImuHealth();
         snapshot.remote_online = isRemoteOnline(now_ms);
+        snapshot.auto_handover_latched = isAutoHandoverLatched();
+        snapshot.auto_nav_active = (readActiveCommandSource() == CommandSource::AutoNav);
+        snapshot.auto_nav_rx_error = isAutoNavRxErrorActive();
 
         // 4. 推进纯逻辑安全监控与声光节拍器，驱动外设并按心跳核验决定是否喂狗。
         const SafetyMonitorOutput out = safety_monitor.update(snapshot, now_ms);

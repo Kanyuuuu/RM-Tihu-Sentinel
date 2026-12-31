@@ -123,7 +123,21 @@ SystemState SafetyMonitor::resolveSystemState(const SystemHealthSnapshot& snapsh
     }
     if (!snapshot.remote_online)
     {
+        if (snapshot.chassis_active && snapshot.auto_nav_active)
+        {
+            return snapshot.auto_nav_rx_error
+                ? SystemState::AutoNavInvalid
+                : SystemState::AutoNavActive;
+        }
         return SystemState::RemoteOffline;
+    }
+    if (snapshot.auto_handover_latched)
+    {
+        if (!snapshot.chassis_active || !snapshot.auto_nav_active || snapshot.auto_nav_rx_error)
+        {
+            return SystemState::AutoNavInvalid;
+        }
+        return SystemState::AutoNavActive;
     }
     return snapshot.chassis_active ? SystemState::Active : SystemState::Standby;
 }
@@ -160,6 +174,10 @@ RgbState SafetyMonitor::computeLed(SystemState state, uint32_t elapsed_ms)
         return {false, false, slow_on};           // 蓝灯慢闪
     case SystemState::RemoteOffline:
         return {slow_on, slow_on, false};         // 黄灯慢闪
+    case SystemState::AutoNavInvalid:
+        return {true, false, false};              // 红灯常亮（自动命令无效/超时/解析错误，无报警音）
+    case SystemState::AutoNavActive:
+        return {false, true, true};               // 青灯常亮（上位机接管运行）
     case SystemState::Standby:
         return {false, slow_on, false};           // 绿灯慢闪
     case SystemState::Active:
