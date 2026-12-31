@@ -53,18 +53,36 @@ platform::LatestValue<OdometryPose> odometry_reset_mailbox;
 platform::LatestValue<ChassisStatus> chassis_status_mailbox;
 platform::LatestValue<TaskHeartbeat> chassis_heartbeat_mailbox;
 
-// 消费 VOFA 功率调试指令，运行期实时生效：
-// power.en > 0.5 开启限功，<= 0.5 关闭；power.lim > 0 设定模拟上限（W），<= 0 恢复默认上限。
-void updatePowerInputFromVofa(power_limiter::PowerInput& power_input)
+struct VofaPowerOverride
+{
+    bool en_override = false;
+    bool enabled = chassis_config::power::ENABLED_BY_DEFAULT;
+    bool lim_override = false;
+    float power_limit_w = 0.0f;
+};
+
+// 消费 VOFA 功率调试指令，运行期实时生效（优先级高于上位机功率约束）：
+// power.en > 0.5 强制开启限功，<= 0.5 强制关闭；power.lim > 0 覆盖上限（W），<= 0 撤销上限覆盖。
+void updatePowerInputFromVofa(VofaPowerOverride& vofa_power)
 {
     float value = 0.0f;
     if (board::vofa().takeCommand("power.en", value) && std::isfinite(value))
     {
-        power_input.enabled = (value > 0.5f);
+        vofa_power.en_override = true;
+        vofa_power.enabled = (value > 0.5f);
     }
     if (board::vofa().takeCommand("power.lim", value) && std::isfinite(value))
     {
-        power_input.power_limit_w = (value > 0.0f) ? value : 0.0f;
+        if (value > 0.0f)
+        {
+            vofa_power.lim_override = true;
+            vofa_power.power_limit_w = value;
+        }
+        else
+        {
+            vofa_power.lim_override = false;
+            vofa_power.power_limit_w = 0.0f;
+        }
     }
 }
 
@@ -249,8 +267,7 @@ extern "C" void Chassis_Control_Task(void* argument)
     uint32_t wake_tick = osKernelGetTickCount();
 
     ArbiterResult arbitrated{};
-    power_limiter::PowerInput power_input{};
-    power_input.enabled = chassis_config::power::ENABLED_BY_DEFAULT;
+    VofaPowerOverride vofa_power{};
     uint8_t vofa_heading_hold_mode = 0U;
     VofaSpinOverride vofa_spin{};
 
@@ -286,9 +303,29 @@ extern "C" void Chassis_Control_Task(void* argument)
             arbitrated.command_fresh = false;
         }
 
-        updatePowerInputFromVofa(power_input);
+        updatePowerInputFromVofa(vofa_power);
         updateHeadingHoldFromVofa(vofa_heading_hold_mode, chassis);
         updateSpinTuningFromVofa(vofa_spin, chassis, heading, now_ms);
+
+        // 上位机功率约束样本新鲜时作为基底；VOFA 手动指令拥有更高调试覆盖权。
+        const protocol::HostPowerSample host_power = readHostPowerInput();
+        power_limiter::PowerInput cycle_power{};
+        if (host_power.fresh(now_ms, chassis_config::power::HOST_TIMEOUT_MS))
+        {
+            cycle_power = host_power.input;
+        }
+        else
+        {
+            cycle_power.enabled = chassis_config::power::ENABLED_BY_DEFAULT;
+        }
+        if (vofa_power.en_override)
+        {
+            cycle_power.enabled = vofa_power.enabled;
+        }
+        if (vofa_power.lim_override)
+        {
+            cycle_power.power_limit_w = vofa_power.power_limit_w;
+        }
 
         // 仅在本拍副本上叠加 VOFA 调试开关，不改写仲裁缓存，关闭时立即恢复原命令语义。
         ChassisCommand cycle_command = arbitrated.command;
@@ -313,7 +350,7 @@ extern "C" void Chassis_Control_Task(void* argument)
             .now_tick = now_tick,
             .heading = heading,
             .gimbal_yaw = gimbal_yaw,
-            .power = power_input,
+            .power = cycle_power,
             .wheel_estimate = wheel_estimate
         });
         const auto output = chassis.sendOutput(currents, now_ms);

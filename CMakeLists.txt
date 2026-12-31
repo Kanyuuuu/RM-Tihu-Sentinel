@@ -100,6 +100,9 @@ add_library(robot_core OBJECT
     User/Module/chassis_remote.cpp
     User/Module/command_arbiter.cpp
     User/Module/safety_monitor.cpp
+
+    User/Protocol/crc.cpp
+    User/Protocol/board_link_v1.cpp
 )
 target_include_directories(robot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(robot_core PUBLIC stm32cubemx)

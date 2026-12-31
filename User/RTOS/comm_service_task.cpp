@@ -17,6 +17,7 @@ namespace
 platform::LatestValue<ArbiterResult> chassis_mailbox;
 platform::LatestValue<ChassisCommand> auto_chassis_mailbox;
 platform::LatestValue<GimbalYawSample> gimbal_yaw_mailbox;
+platform::LatestValue<protocol::HostPowerSample> host_power_mailbox;
 platform::LatestValue<CommandSource> active_source_mailbox;
 platform::LatestValue<GimbalCommand> gimbal_mailbox;
 platform::LatestValue<ShooterCommand> shooter_mailbox;
@@ -39,6 +40,11 @@ void publishGimbalYaw(const GimbalYawSample& sample)
     gimbal_yaw_mailbox.publish(sample);
 }
 
+void publishHostPowerInput(const protocol::HostPowerSample& sample)
+{
+    host_power_mailbox.publish(sample);
+}
+
 void setAutoWithoutRemoteAllowed(bool allowed)
 {
     auto_without_remote_allowed.store(allowed, std::memory_order_release);
@@ -53,6 +59,13 @@ GimbalYawSample readGimbalYaw()
 {
     GimbalYawSample sample{};
     (void)gimbal_yaw_mailbox.peek(sample);
+    return sample;
+}
+
+protocol::HostPowerSample readHostPowerInput()
+{
+    protocol::HostPowerSample sample{};
+    (void)host_power_mailbox.peek(sample);
     return sample;
 }
 
