@@ -228,6 +228,8 @@ namespace power
 // 开机默认是否启用驱动功率限制：平时地面调参默认关闭，模拟赛场通过 VOFA（power.en=1）随开随关；
 // 后续接入裁判系统后，可在任务层约定收到有效裁判系统功率帧时自动启用保护。
 inline constexpr bool ENABLED_BY_DEFAULT = false;
+// 上位机转发功率约束样本超时时间（ms），超时后回退默认功率配置。
+inline constexpr uint32_t HOST_TIMEOUT_MS = 300U;
 
 // 情况 A：4 台转向 GM6020 独立供电不计入底盘功率检测，仅对 4 台 M3508 驱动电机限功。
 // 以下为基于大疆手册的初始参数，实车接入裁判系统后按实测功率做回归标定。
