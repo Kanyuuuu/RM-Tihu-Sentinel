@@ -56,18 +56,6 @@ const osThreadAttr_t defaultTask_attributes = {
   .stack_size = 128 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
-/* Definitions for canTask */
-osThreadId_t canTaskHandle;
-uint32_t canTaskBuffer[ 128 ];
-osStaticThreadDef_t canTaskControlBlock;
-const osThreadAttr_t canTask_attributes = {
-  .name = "canTask",
-  .cb_mem = &canTaskControlBlock,
-  .cb_size = sizeof(canTaskControlBlock),
-  .stack_mem = &canTaskBuffer[0],
-  .stack_size = sizeof(canTaskBuffer),
-  .priority = (osPriority_t) osPriorityAboveNormal,
-};
 /* Definitions for vofaTask */
 osThreadId_t vofaTaskHandle;
 uint32_t vofaTaskBuffer[ 256 ];
@@ -159,7 +147,6 @@ const osThreadAttr_t Shooter_Control_attributes = {
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
-void StartCanTask(void *argument);
 void StartVofaTask(void *argument);
 void Chassis_Control_Task(void *argument);
 void Safety_Monitor_Task(void *argument);
@@ -263,9 +250,6 @@ void MX_FREERTOS_Init(void) {
   /* creation of defaultTask */
   defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
-  /* creation of canTask */
-  canTaskHandle = osThreadNew(StartCanTask, NULL, &canTask_attributes);
-
   /* creation of vofaTask */
   vofaTaskHandle = osThreadNew(StartVofaTask, NULL, &vofaTask_attributes);
 
@@ -318,24 +302,6 @@ void StartDefaultTask(void *argument)
     osDelayUntil(previousWakeTime);
   }
   /* USER CODE END StartDefaultTask */
-}
-
-/* USER CODE BEGIN Header_StartCanTask */
-/**
-* @brief Function implementing the canTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartCanTask */
-__weak void StartCanTask(void *argument)
-{
-  /* USER CODE BEGIN StartCanTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END StartCanTask */
 }
 
 /* USER CODE BEGIN Header_StartVofaTask */
