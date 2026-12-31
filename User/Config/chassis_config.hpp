@@ -178,6 +178,26 @@ inline constexpr uint32_t AUTO_CMD_TIMEOUT_MS = 100;
 inline constexpr bool ALLOW_AUTO_WITHOUT_REMOTE = false;
 }
 
+namespace nav26
+{
+// WHUT-RMers/26Navigation 直连 USB VCP 测试期协议软限幅与回报参数。
+inline constexpr float MAX_LINEAR_MPS = 2.0f;
+inline constexpr float MAX_YAW_RAD_S = 6.0f;
+inline constexpr uint32_t FEEDBACK_PERIOD_MS = 20U;   // 50 Hz 上行保活
+inline constexpr uint16_t DEFAULT_ROBOT_HP = 400U;
+inline constexpr uint8_t DEFAULT_ROBOT_ID = 107U;     // 107 = 蓝方哨兵
+inline constexpr uint8_t DEFAULT_GAME_PROGRESS = 4U;  // 4 = 比赛中
+inline constexpr uint8_t DEFAULT_HP_REASON = 0U;
+inline constexpr uint32_t RX_ERROR_HOLD_MS = 300U;    // 发生 CRC/帧错/溢出后红灯保持时长
+
+// DT7 左上角滚轮 CH4 锁存移交参数：正拨到底保持 100 ms 进入上位机控制，锁存期间屏蔽摇杆防误碰，仅由 s2 急停 / 切 s1 / 反拨 CH4 / 断联退出。
+inline constexpr float WHEEL_ENGAGE_THRESHOLD = 0.7f;
+inline constexpr float WHEEL_RELEASE_THRESHOLD = -0.5f;
+inline constexpr float WHEEL_NEUTRAL_THRESHOLD = 0.2f;
+inline constexpr uint32_t WHEEL_ENGAGE_HOLD_MS = 100U;
+inline constexpr float STICK_CENTER_THRESHOLD = 0.15f;
+}
+
 namespace heading_hold
 {
 // 直线行驶 IMU 航向保持外环：航向误差 rad → 纠偏角速度 rad/s（仅命令显式开启 heading_hold 时介入）。

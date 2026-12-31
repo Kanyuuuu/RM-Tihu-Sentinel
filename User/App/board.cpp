@@ -54,6 +54,11 @@ BspUart& vofaUart()
     return ::uart1();
 }
 
+BspUsbVcp& usbVcp()
+{
+    return ::usbVcp();
+}
+
 BMI088& imuSensor()
 {
     return imu_sensor;

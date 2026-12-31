@@ -18,8 +18,10 @@ enum class SystemState : uint8_t
     ImuFault,         // 优先级 3：IMU 初始化失败或运行故障（紫灯快闪）
     ImuCalibrating,   // 优先级 4：IMU 开机温控/零偏标定中（蓝灯慢闪）
     RemoteOffline,    // 优先级 5：遥控器离线（黄灯慢闪）
-    Standby,          // 优先级 6a：全部正常，NoForce 待机（绿灯慢闪）
-    Active            // 优先级 6b：全部正常，使能运行（绿灯常亮）
+    AutoNavInvalid,   // 优先级 6a：已进入自动控制但命令无效/超时或近 300 ms 出现解析/溢出错误（红灯常亮，无报警音）
+    AutoNavActive,    // 优先级 6b：上位机自动导航接管运行且无解析错误（青灯常亮）
+    Standby,          // 优先级 6c：全部正常，NoForce 待机（绿灯慢闪）
+    Active            // 优先级 6d：全部正常，遥控使能运行（绿灯常亮）
 };
 
 enum class SafetyCommandType : uint8_t
@@ -64,6 +66,9 @@ struct SystemHealthSnapshot
     bool can_tx_fault = false;
     ImuHealth imu_health = ImuHealth::Calibrating;
     bool remote_online = false;
+    bool auto_handover_latched = false;
+    bool auto_nav_active = false;
+    bool auto_nav_rx_error = false;
 };
 
 struct SafetyMonitorConfig

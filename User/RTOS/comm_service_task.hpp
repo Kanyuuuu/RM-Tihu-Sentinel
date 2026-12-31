@@ -39,6 +39,27 @@ CommandSource readActiveCommandSource();
 bool peekGimbalCommand(GimbalCommand& command);
 bool peekShooterCommand(ShooterCommand& command);
 
-// 供安全监控读取通信任务心跳与遥控器在线状态。
+// 供 VOFA 诊断目标读取的 26Navigation USB VCP 解析状态快照。
+struct Nav26DebugSnapshot
+{
+    float parsed_vx = 0.0f;
+    float parsed_vy = 0.0f;
+    float parsed_wz = 0.0f;
+    uint32_t last_valid_ms = 0U;
+    uint32_t rx_frames = 0U;
+    uint32_t crc_errors = 0U;
+    uint32_t frame_errors = 0U;
+    uint32_t rx_bytes = 0U;
+    uint32_t rx_overflow = 0U;
+    CommandSource active_source = CommandSource::None;
+    bool cmd_seen = false;
+    bool cmd_valid = false;
+    bool rx_error_active = false;
+};
+
+// 供安全监控读取通信任务心跳、遥控器在线状态、CH4 锁存与上位机解析异常状态。
 TaskHeartbeat readCommHeartbeat();
 bool isRemoteOnline(uint32_t now_ms);
+bool isAutoHandoverLatched();
+bool isAutoNavRxErrorActive();
+Nav26DebugSnapshot readNav26DebugSnapshot();

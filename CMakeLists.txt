@@ -74,6 +74,7 @@ target_link_libraries(mx_app_objects PUBLIC stm32cubemx)
 add_library(robot_core OBJECT
     User/BSP/bsp_can.cpp
     User/BSP/bsp_uart.cpp
+    User/BSP/bsp_usb_vcp.cpp
     User/BSP/bsp_spi.cpp
     User/BSP/bsp_i2c.cpp
 
@@ -103,6 +104,7 @@ add_library(robot_core OBJECT
 
     User/Protocol/crc.cpp
     User/Protocol/board_link_v1.cpp
+    User/Protocol/nav26_protocol.cpp
 )
 target_include_directories(robot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(robot_core PUBLIC stm32cubemx)
@@ -200,6 +202,12 @@ add_firmware_target(chassis-spin-check
     DEFINES CHASSIS_SPIN_TRACE=1
 )
 
+# 按需构建目标：带 VOFA 26Navigation USB VCP 解析与异常计数遥测的正式底盘（12 通道，沿用 115200 bps）
+add_firmware_target(chassis-nav26-check
+    SOURCES ${CHASSIS_NORMAL_SOURCES}
+    DEFINES CHASSIS_NAV26_TRACE=1
+)
+
 # 按需构建目标：整车四轮直线阶跃调参固件
 add_firmware_target(chassis-drive-step
     SOURCES User/App/chassis_step_app.cpp
@@ -266,6 +274,7 @@ add_custom_target(all-firmware
         chassis-yaw-check
         chassis-steer-check
         chassis-spin-check
+        chassis-nav26-check
         chassis-drive-step
         swerve-drive-speed
         swerve-drive-angle

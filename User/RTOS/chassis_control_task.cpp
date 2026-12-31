@@ -11,7 +11,7 @@
 #include "User/Module/chassis.hpp"
 #include "User/Platform/sync.hpp"
 #include "User/RTOS/imu_task.hpp"
-#if (defined(CHASSIS_MOTION_TRACE) + defined(CHASSIS_ODOMETRY_TRACE) + defined(CHASSIS_YAW_TRACE) + defined(CHASSIS_STEER_TRACE) + defined(CHASSIS_SPIN_TRACE)) > 1
+#if (defined(CHASSIS_MOTION_TRACE) + defined(CHASSIS_ODOMETRY_TRACE) + defined(CHASSIS_YAW_TRACE) + defined(CHASSIS_STEER_TRACE) + defined(CHASSIS_SPIN_TRACE) + defined(CHASSIS_NAV26_TRACE)) > 1
 #error "Only one chassis VOFA trace mode can be enabled at a time"
 #endif
 #ifdef CHASSIS_MOTION_TRACE
@@ -28,6 +28,9 @@
 #endif
 #ifdef CHASSIS_SPIN_TRACE
 #include "User/Debug/chassis_spin_trace.hpp"
+#endif
+#ifdef CHASSIS_NAV26_TRACE
+#include "User/Debug/chassis_nav26_trace.hpp"
 #endif
 #include "User/Platform/time.hpp"
 #include "User/RTOS/comm_service_task.hpp"
@@ -394,6 +397,12 @@ extern "C" void Chassis_Control_Task(void* argument)
             wheel_vel,
             chassis.maxSteeringErrorRad(now_ms),
             now_ms);
+#endif
+#ifdef CHASSIS_NAV26_TRACE
+        const auto wheel_vel = wheel_estimate
+            ? std::optional<ChassisVelocity>{wheel_estimate->velocity}
+            : std::nullopt;
+        publishChassisNav26(readNav26DebugSnapshot(), wheel_vel, now_ms);
 #endif
 
         wake_tick += PERIOD_TICKS;
