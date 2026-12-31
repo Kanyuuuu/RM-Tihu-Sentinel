@@ -10,7 +10,7 @@
 ## 2. 硬件平台与外设映射（STM32F407IGHx，168 MHz）
 - **CAN1**（PD0/PD1，1 Mbps）：4 舵向电机 GM6020（ID 1~4，控制帧 `0x1FE`，`STEERING_BUS = Can1`）
 - **CAN2**（PB5/PB6，1 Mbps）：4 驱动电机 M3508（ID 1~4，控制帧 `0x200`，`DRIVE_BUS = Can2`）
-- **USART3**：DR16 遥控接收机；**USART6**：VOFA+ 12 通道调试串口（固定 `115200 bps` / 5 ms，52 B ≈ 4.51 ms 已达 ~90% 带宽，受 DAPLink 速率限制**不要盲目扩充 `Vofa::CHANNEL_COUNT`**，新增遥测视图请通过独立按需目标复用 12 通道）；**SPI1**：BMI088 IMU
+- **USART3**：DR16 遥控接收机；**USART1**（PA9/PB7，DMA2 Stream7 TX / Stream2 RX）：VOFA+ 12 通道调试串口（固定 `115200 bps` / 5 ms，52 B ≈ 4.51 ms 已达 ~90% 带宽，受 DAPLink 速率限制**不要盲目扩充 `Vofa::CHANNEL_COUNT`**，新增遥测视图请通过独立按需目标复用 12 通道）；**USART6**（PG14/PG9）：预留云台 C 板通信接口；**SPI1**：BMI088 IMU
 - **定时器与指示外设**：`TIM2` 100 kHz 32 位高精计时、`TIM6` HAL 1 ms 时基、`TIM10 CH1` IMU 加热 PWM、`TIM4 CH3`（PD14）蜂鸣器、`GPIOH` RGB LED（`LED_R/G/B`）
 - **底盘实测尺寸与关键配置**：`WHEELBASE_M = 0.318f`、`TRACK_WIDTH_M = 0.318f`、`WHEEL_RADIUS_M = 0.048f`（实时标定、四轮 ID/零位与 PID 均以 `User/Config/chassis_config.hpp` 为唯一真源）
 

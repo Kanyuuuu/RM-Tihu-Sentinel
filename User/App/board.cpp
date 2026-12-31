@@ -51,7 +51,7 @@ BspUart& remoteUart()
 
 BspUart& vofaUart()
 {
-    return ::uart6();
+    return ::uart1();
 }
 
 BMI088& imuSensor()
