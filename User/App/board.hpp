@@ -14,7 +14,7 @@ namespace board
 BspCan& can1();
 BspCan& can2();
 BspUart& remoteUart();  // USART3 (DBUS / DR16)
-BspUart& vofaUart();    // USART6 (VOFA+)
+BspUart& vofaUart();    // USART1 (VOFA+)
 
 // 板级公共设备与模块实例（文件作用域静态构造，无延迟初始化竞态）
 BMI088& imuSensor();
