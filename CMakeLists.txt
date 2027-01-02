@@ -70,6 +70,16 @@ add_library(mx_app_objects OBJECT ${MX_APP_SOURCES})
 target_include_directories(mx_app_objects PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mx_app_objects PUBLIC stm32cubemx)
 
+# 仅对 User/ 业务 C++ 代码开启严格编译告警（不影响 CubeMX / ST HAL / FreeRTOS / USB 的 C 源码）
+option(ENABLE_USER_WERROR "Treat warnings in User C++ sources as errors" ON)
+add_library(user_strict_warnings INTERFACE)
+target_compile_options(user_strict_warnings INTERFACE
+    $<$<COMPILE_LANGUAGE:CXX>:-Wextra>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wshadow>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wdouble-promotion>
+    $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<BOOL:${ENABLE_USER_WERROR}>>:-Werror>
+)
+
 # 公共底层与业务库（不含任何调试条件编译宏）
 add_library(robot_core OBJECT
     User/BSP/bsp_can.cpp
@@ -107,7 +117,7 @@ add_library(robot_core OBJECT
     User/Protocol/nav26_protocol.cpp
 )
 target_include_directories(robot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(robot_core PUBLIC stm32cubemx)
+target_link_libraries(robot_core PUBLIC stm32cubemx user_strict_warnings)
 
 # 各固件目标共用的板级装配与 VOFA 任务
 add_library(app_common OBJECT
