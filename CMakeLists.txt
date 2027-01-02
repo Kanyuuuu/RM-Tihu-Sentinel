@@ -80,6 +80,30 @@ target_compile_options(user_strict_warnings INTERFACE
     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<BOOL:${ENABLE_USER_WERROR}>>:-Werror>
 )
 
+# 构建期生成只读版本溯源头（无时间戳，仅 commit/dirty/build_type 变化时更新文件）
+set(BUILD_INFO_GENERATED_HEADER "${CMAKE_BINARY_DIR}/generated/build_info_generated.hpp")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DREPO_ROOT=${CMAKE_SOURCE_DIR}"
+        "-DOUTPUT_FILE=${BUILD_INFO_GENERATED_HEADER}"
+        "-DBUILD_TYPE=${CMAKE_BUILD_TYPE}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/gen_build_info.cmake"
+    RESULT_VARIABLE _gen_build_info_rc
+)
+if(NOT _gen_build_info_rc EQUAL 0)
+    message(FATAL_ERROR "Failed to generate build_info_generated.hpp")
+endif()
+add_custom_target(generate_build_info
+    COMMAND "${CMAKE_COMMAND}"
+        "-DREPO_ROOT=${CMAKE_SOURCE_DIR}"
+        "-DOUTPUT_FILE=${BUILD_INFO_GENERATED_HEADER}"
+        "-DBUILD_TYPE=${CMAKE_BUILD_TYPE}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/gen_build_info.cmake"
+    BYPRODUCTS "${BUILD_INFO_GENERATED_HEADER}"
+    COMMENT "Checking git build info"
+    VERBATIM
+)
+
 # 公共底层与业务库（不含任何调试条件编译宏）
 add_library(robot_core OBJECT
     User/BSP/bsp_can.cpp
@@ -110,6 +134,7 @@ add_library(robot_core OBJECT
     User/Module/chassis.cpp
     User/Module/chassis_remote.cpp
     User/Module/command_arbiter.cpp
+    User/Module/fault_record.cpp
     User/Module/safety_monitor.cpp
 
     User/Protocol/crc.cpp
@@ -122,8 +147,13 @@ target_link_libraries(robot_core PUBLIC stm32cubemx user_strict_warnings)
 # 各固件目标共用的板级装配与 VOFA 任务
 add_library(app_common OBJECT
     User/App/board.cpp
+    User/Platform/build_info.cpp
+    User/Platform/crash_handler.cpp
+    User/Platform/flash_fault_log.cpp
     User/RTOS/vofa_task.cpp
 )
+add_dependencies(app_common generate_build_info)
+target_include_directories(app_common PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(app_common PUBLIC robot_core)
 
 function(configure_firmware_outputs target_name)

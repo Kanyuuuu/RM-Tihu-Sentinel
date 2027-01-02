@@ -33,6 +33,7 @@
 /* USER CODE BEGIN Includes */
 
 #include "User/App/app_entry.h"
+#include "User/Platform/crash_handler.hpp"
 
 /* USER CODE END Includes */
 
@@ -217,6 +218,7 @@ void Error_Handler(void)
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
   __disable_irq();
+  crashHandlerOnErrorHandler((uint32_t)__builtin_return_address(0));
   while (1)
   {
   }

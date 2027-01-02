@@ -27,6 +27,7 @@
 /* USER CODE BEGIN Includes */
 #include "iwdg.h"
 #include "tim.h"
+#include "User/Platform/crash_handler.hpp"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -190,6 +191,7 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
    called if a stack overflow is detected. */
    rtos_stack_overflow_task = xTask;
    rtos_stack_overflow_task_name = (const char *)pcTaskName;
+   crashHandlerOnStackOverflow((const char *)pcTaskName);
    taskDISABLE_INTERRUPTS();
    for (;;)
    {
@@ -213,6 +215,7 @@ void vApplicationMallocFailedHook(void)
    to query the size of free heap space that remains (although it does not
    provide information on how the remaining heap might be fragmented). */
    rtos_malloc_failed_count = rtos_malloc_failed_count + 1U;
+   crashHandlerOnMallocFailed();
    taskDISABLE_INTERRUPTS();
    for (;;)
    {

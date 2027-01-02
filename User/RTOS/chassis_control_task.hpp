@@ -14,6 +14,7 @@ void requestChassisOdometryReset(const OdometryPose& pose = {});
 // 跨任务只读获取最新底盘状态快照与任务心跳（供安全监控使用）。
 bool peekChassisStatus(ChassisStatus& status);
 TaskHeartbeat readChassisHeartbeat();
+uint32_t readChassisNoDelayCount();
 
 extern "C" {
 #endif
