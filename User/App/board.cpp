@@ -10,6 +10,7 @@
 #include "tim.h"
 
 #include "User/BSP/bsp_spi.hpp"
+#include "User/Platform/crash_handler.hpp"
 
 namespace board
 {
@@ -103,6 +104,7 @@ bool initBasePeripherals()
 {
     // 调试器暂停核心时冻结 IWDG，避免单步断点调试期间触发看门狗复位。
     __HAL_DBGMCU_FREEZE_IWDG();
+    crashHandlerInitOnBoot();
     initDwt();
 
     // TIM2 是控制闭环和 FreeRTOS 运行统计共用的自由运行计数器。

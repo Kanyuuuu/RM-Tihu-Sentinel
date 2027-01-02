@@ -9,6 +9,7 @@
 
 #include "User/App/board.hpp"
 #include "User/Config/chassis_config.hpp"
+#include "User/Platform/crash_handler.hpp"
 #include "User/Platform/sync.hpp"
 #include "User/Platform/time.hpp"
 #include "User/RTOS/chassis_control_task.hpp"
@@ -88,9 +89,12 @@ extern "C" void Safety_Monitor_Task(void* argument)
     (void)argument;
 
     constexpr uint32_t PERIOD_TICKS = pdMS_TO_TICKS(chassis_config::safety::MONITOR_PERIOD_MS);
+    constexpr uint32_t DIAG_PERIOD_MS = 500U;
     static_assert(PERIOD_TICKS > 0);
     uint32_t wake_tick = osKernelGetTickCount();
     uint32_t last_tx_fault_count = 0;
+    uint32_t last_diag_ms = 0U;
+    bool diag_primed = false;
 
     for (;;)
     {
@@ -139,6 +143,13 @@ extern "C" void Safety_Monitor_Task(void* argument)
         if (out.allow_watchdog_feed)
         {
             board::feedWatchdog();
+        }
+
+        if (!diag_primed || (now_ms - last_diag_ms) >= DIAG_PERIOD_MS)
+        {
+            crashHandlerUpdateRuntimeDiagnostics(now_ms, readChassisNoDelayCount());
+            last_diag_ms = now_ms;
+            diag_primed = true;
         }
 
         wake_tick += PERIOD_TICKS;

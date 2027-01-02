@@ -255,6 +255,11 @@ TaskHeartbeat readChassisHeartbeat()
     return hb;
 }
 
+uint32_t readChassisNoDelayCount()
+{
+    return chassis_no_delay_count;
+}
+
 extern "C" void Chassis_Control_Task(void* argument)
 {
     (void)argument;
